@@ -41,7 +41,10 @@ function loadCachedLocation(): LocationData | null {
       typeof parsed?.longitude === "number" &&
       parsed?.formattedAddress
     ) {
-      return { ...parsed, source: "cached" };
+      return {
+        ...parsed,
+        source: parsed.source === "manual" ? "manual" : "cached",
+      };
     }
     return null;
   } catch {
@@ -215,144 +218,201 @@ export const AppProvider = ({ children }: AppProviderProps) => {
 
     setLoadingLocation(true);
 
-    return new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          const { latitude, longitude } = position.coords;
-          try {
-            // 1. Try our backend reverse geocode service
-            const { data } = await axios.get(
-              `${utilsService}/api/geocode/reverse?lat=${latitude}&lon=${longitude}`
-            );
+    const reverseGeocodeAndSave = async (
+      latitude: number,
+      longitude: number,
+      accuracy?: number
+    ): Promise<LocationData> => {
+      // 1. Try our backend reverse geocode service (cached, accurate Nominatim+Photon)
+      try {
+        const { data } = await axios.get(
+          `${utilsService}/api/geocode/reverse?lat=${latitude}&lon=${longitude}`,
+          { timeout: 5000 }
+        );
 
-            if (data && data.formattedAddress) {
-              const cleanAddress = sanitizeEnglish(data.formattedAddress);
-              const cleanCity =
-                sanitizeEnglish(data.city) ||
-                cleanAddress.split(",")[0] ||
-                "Detected Location";
+        if (data && data.formattedAddress) {
+          const cleanAddress = sanitizeEnglish(data.formattedAddress);
+          const cleanCity =
+            sanitizeEnglish(data.city) ||
+            cleanAddress.split(",")[0] ||
+            "Detected Location";
 
-              localStorage.setItem("cached_city", cleanCity);
-              setCity(cleanCity);
+          const locData: LocationData = {
+            latitude,
+            longitude,
+            formattedAddress: cleanAddress,
+            pincode: data.pincode || "",
+            city: cleanCity,
+            state: sanitizeEnglish(data.state),
+            accuracy,
+            source: "gps",
+          };
 
-              const locData: LocationData = {
-                latitude,
-                longitude,
-                formattedAddress: cleanAddress,
-                pincode: data.pincode || "",
-                city: cleanCity,
-                state: sanitizeEnglish(data.state),
-                source: "gps",
-              };
+          setCity(cleanCity);
+          persistLocation(locData);
+          setLocation(locData);
+          return locData;
+        }
+      } catch (err) {
+        console.warn("Backend geocoding failed, trying OSM Nominatim:", err);
+      }
 
-              persistLocation(locData);
-              setLocation(locData);
-              setLoadingLocation(false);
-              resolve(locData);
+      // 2. Direct OSM Nominatim fallback (much more accurate in India than BigDataCloud)
+      try {
+        const { data: osm } = await axios.get(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&addressdetails=1&zoom=18&accept-language=en`,
+          { timeout: 5000 }
+        );
+        if (osm && (osm.address || osm.display_name)) {
+          const a = osm.address || {};
+          const shortCity =
+            sanitizeEnglish(
+              a.city || a.town || a.suburb || a.neighbourhood || a.village || a.county
+            ) || "Detected Location";
+          const formatted = sanitizeEnglish(
+            [a.amenity || a.building || osm.name, a.road, a.suburb || a.village, a.city || a.town, a.state, a.postcode, a.country]
+              .filter(Boolean)
+              .join(", ") || osm.display_name
+          );
+          const locData: LocationData = {
+            latitude,
+            longitude,
+            formattedAddress: formatted,
+            pincode: sanitizeEnglish(a.postcode || ""),
+            city: shortCity,
+            state: sanitizeEnglish(a.state || ""),
+            accuracy,
+            source: "gps",
+          };
+          setCity(shortCity);
+          persistLocation(locData);
+          setLocation(locData);
+          return locData;
+        }
+      } catch (osmErr) {
+        console.warn("OSM Nominatim fallback failed, trying BigDataCloud:", osmErr);
+      }
+
+      // 3. Last-resort BigDataCloud fallback
+      try {
+        const { data: bdcData } = await axios.get(
+          `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
+          { timeout: 5000 }
+        );
+
+        const postcode = bdcData.postcode || "";
+        const adminParts = (bdcData.localityInfo?.administrative || [])
+          .map((item: any) => sanitizeEnglish(item.name))
+          .reverse()
+          .filter(Boolean);
+
+        const parts = [
+          sanitizeEnglish(bdcData.locality),
+          sanitizeEnglish(bdcData.city),
+          ...adminParts,
+          postcode,
+          sanitizeEnglish(bdcData.countryName) || "India",
+        ].filter(Boolean);
+
+        const uniqueParts = Array.from(new Set(parts));
+        const formatted = uniqueParts.join(", ");
+        const shortCity =
+          sanitizeEnglish(bdcData.city || bdcData.locality) ||
+          "Detected Location";
+
+        const locData: LocationData = {
+          latitude,
+          longitude,
+          formattedAddress:
+            formatted ||
+            `Location at ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+          pincode: postcode,
+          city: shortCity,
+          state: sanitizeEnglish(bdcData.principalSubdivision),
+          accuracy,
+          source: "gps",
+        };
+
+        setCity(shortCity);
+        persistLocation(locData);
+        setLocation(locData);
+        return locData;
+      } catch (fallbackErr) {
+        console.error("All reverse geocoding methods failed:", fallbackErr);
+        const locData: LocationData = {
+          latitude,
+          longitude,
+          formattedAddress: `Lat: ${latitude.toFixed(5)}, Lon: ${longitude.toFixed(5)}`,
+          accuracy,
+          source: "gps",
+        };
+        setCity("GPS Detected");
+        persistLocation(locData);
+        setLocation(locData);
+        return locData;
+      }
+    };
+
+    const getBestPosition = (): Promise<GeolocationPosition> =>
+      new Promise((res, rej) => {
+        navigator.geolocation.getCurrentPosition(
+          res,
+          (err) => {
+            // Only fall back to coarse fix on timeout/unavailable, never on explicit denial
+            if (err.code === err.PERMISSION_DENIED) {
+              rej(err);
               return;
             }
-          } catch (err) {
-            console.warn("Backend geocoding failed, trying BigDataCloud:", err);
+            navigator.geolocation.getCurrentPosition(res, rej, {
+              enableHighAccuracy: false,
+              timeout: 8000,
+              maximumAge: 0,
+            });
+          },
+          {
+            enableHighAccuracy: true,
+            timeout: 12000,
+            maximumAge: 0,
           }
+        );
+      });
 
-          // 2. Direct browser fallback
-          try {
-            const { data: bdcData } = await axios.get(
-              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
-              { timeout: 5000 }
-            );
-
-            const postcode = bdcData.postcode || "";
-            const adminParts = (bdcData.localityInfo?.administrative || [])
-              .map((item: any) => sanitizeEnglish(item.name))
-              .reverse()
-              .filter(Boolean);
-
-            const parts = [
-              sanitizeEnglish(bdcData.locality),
-              sanitizeEnglish(bdcData.city),
-              ...adminParts,
-              postcode,
-              sanitizeEnglish(bdcData.countryName) || "India",
-            ].filter(Boolean);
-
-            const uniqueParts = Array.from(new Set(parts));
-            const formatted = uniqueParts.join(", ");
-            const shortCity =
-              sanitizeEnglish(bdcData.city || bdcData.locality) ||
-              "Detected Location";
-
-            setCity(shortCity);
-
-            const locData: LocationData = {
-              latitude,
-              longitude,
-              formattedAddress:
-                formatted ||
-                `Location at ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
-              pincode: postcode,
-              city: shortCity,
-              state: sanitizeEnglish(bdcData.principalSubdivision),
-              source: "gps",
-            };
-
-            persistLocation(locData);
-            setLocation(locData);
-            setLoadingLocation(false);
-            resolve(locData);
-          } catch (fallbackErr) {
-            console.error("All reverse geocoding methods failed:", fallbackErr);
-            const fallbackStr = `Lat: ${latitude.toFixed(5)}, Lon: ${longitude.toFixed(5)}`;
-            setCity("GPS Detected");
-            const locData: LocationData = {
-              latitude,
-              longitude,
-              formattedAddress: fallbackStr,
-              source: "gps",
-            };
-            persistLocation(locData);
-            setLocation(locData);
-            setLoadingLocation(false);
-            resolve(locData);
-          }
-        },
-        (error) => {
-          console.warn("Geolocation access not granted, using fallback coordinates:", error);
-          const existing = loadCachedLocation();
-          if (existing) {
-            setLocation(existing);
-            setCity(existing.city || "Saved Location");
-            setLoadingLocation(false);
-            resolve(null);
-            return;
-          }
-          const defaultLoc: LocationData = {
-            latitude: 28.6328,
-            longitude: 77.2167,
-            formattedAddress: "Connaught Place, New Delhi",
-            city: "New Delhi",
-            pincode: "110001",
-            state: "Delhi",
-            source: "default",
-          };
-          setCity("New Delhi");
-          setLocation(defaultLoc);
-          setLoadingLocation(false);
-          resolve(null);
-        },
-        {
-          enableHighAccuracy: false,
-          timeout: 8000,
-          maximumAge: 30000,
+    return (async () => {
+      try {
+        const position = await getBestPosition();
+        const { latitude, longitude, accuracy } = position.coords;
+        const locData = await reverseGeocodeAndSave(latitude, longitude, accuracy);
+        return locData;
+      } catch (error) {
+        console.warn("Geolocation access not granted or failed:", error);
+        const existing = loadCachedLocation();
+        if (existing) {
+          setLocation(existing);
+          setCity(existing.city || "Saved Location");
+          return null;
         }
-      );
-    });
+        const defaultLoc: LocationData = {
+          latitude: 28.6328,
+          longitude: 77.2167,
+          formattedAddress: "Connaught Place, New Delhi",
+          city: "New Delhi",
+          pincode: "110001",
+          state: "Delhi",
+          source: "default",
+        };
+        setCity("New Delhi");
+        setLocation(defaultLoc);
+        return null;
+      } finally {
+        setLoadingLocation(false);
+      }
+    })();
   };
 
   useEffect(() => {
-    // Only auto-detect on load if user hasn't picked a manual location
+    // Respect explicit manual picks; refresh stale/auto-detected locations with fresh high-accuracy GPS
     const cached = loadCachedLocation();
-    if (!cached) {
+    if (!cached || cached.source !== "manual") {
       fetchLocation();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

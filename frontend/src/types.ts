@@ -17,6 +17,7 @@ export interface LocationData {
   pincode?: string;
   city?: string;
   state?: string;
+  accuracy?: number;
   source?: "gps" | "manual" | "cached" | "default";
 }
 

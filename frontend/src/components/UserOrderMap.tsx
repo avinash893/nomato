@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { calculateDistanceKm, estimateDeliveryMinutes } from "../utils/geoUtils";
+import { calculateDistanceKm, estimateDeliveryMinutes, fetchRoadRoute, type RoadRoute } from "../utils/geoUtils";
 
 const riderIcon = new L.DivIcon({
   html: `<div style="font-size: 26px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">🛵</div>`,
@@ -38,13 +38,28 @@ interface Props {
 }
 
 const UserOrderMap = ({ riderLocation, deliveryLocation }: Props) => {
-  const distanceKm = calculateDistanceKm(
-    riderLocation[0],
-    riderLocation[1],
-    deliveryLocation[0],
-    deliveryLocation[1]
-  );
-  const etaMins = estimateDeliveryMinutes(distanceKm);
+  const [route, setRoute] = useState<RoadRoute | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchRoadRoute(riderLocation, deliveryLocation).then((r) => {
+      if (active) setRoute(r);
+    });
+    return () => {
+      active = false;
+    };
+  }, [riderLocation[0], riderLocation[1], deliveryLocation[0], deliveryLocation[1]]);
+
+  const distanceKm =
+    route?.distanceKm ??
+    calculateDistanceKm(
+      riderLocation[0],
+      riderLocation[1],
+      deliveryLocation[0],
+      deliveryLocation[1]
+    );
+  const etaMins = route?.durationMins ?? estimateDeliveryMinutes(distanceKm);
+  const lineCoords = route?.coordinates ?? [riderLocation, deliveryLocation];
 
   return (
     <div className="rounded-3xl bg-white shadow-md border border-gray-100 p-4 space-y-3">
@@ -54,7 +69,7 @@ const UserOrderMap = ({ riderLocation, deliveryLocation }: Props) => {
             Live Delivery Partner Location
           </span>
           <span className="text-[11px] font-semibold text-gray-500">
-            {distanceKm.toFixed(1)} km away • ETA ~{etaMins} min
+            {distanceKm.toFixed(1)} km {route?.isRoadRoute ? "by road" : "away"} • ETA ~{etaMins} min
           </span>
         </div>
         <span className="text-[10px] font-bold text-red-600 bg-red-50 px-2.5 py-0.5 rounded-full border border-red-200 animate-pulse shrink-0">
@@ -73,7 +88,7 @@ const UserOrderMap = ({ riderLocation, deliveryLocation }: Props) => {
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <FitBounds points={[riderLocation, deliveryLocation]} />
+          <FitBounds points={lineCoords} />
           <Marker position={riderLocation} icon={riderIcon}>
             <Popup>Delivery Partner ({distanceKm.toFixed(1)} km)</Popup>
           </Marker>
@@ -81,10 +96,10 @@ const UserOrderMap = ({ riderLocation, deliveryLocation }: Props) => {
             <Popup>Your Delivery Address</Popup>
           </Marker>
           <Polyline
-            positions={[riderLocation, deliveryLocation]}
+            positions={lineCoords}
             color="#e23744"
-            weight={4}
-            dashArray="6, 8"
+            weight={route?.isRoadRoute ? 5 : 4}
+            dashArray={route?.isRoadRoute ? undefined : "6, 8"}
           />
         </MapContainer>
       </div>

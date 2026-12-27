@@ -4,7 +4,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useSocket } from "../context/SocketContext";
-import { calculateDistanceKm, estimateDeliveryMinutes } from "../utils/geoUtils";
+import { calculateDistanceKm, estimateDeliveryMinutes, fetchRoadRoute, type RoadRoute } from "../utils/geoUtils";
 
 const riderIcon = new L.DivIcon({
   html: `<div style="font-size: 26px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">🛵</div>`,
@@ -40,9 +40,8 @@ interface Props {
 
 const RiderOrderMap = ({ order }: Props) => {
   const { socket } = useSocket();
-  const [riderLocation, setRiderLocation] = useState<[number, number] | null>(
-    null
-  );
+  const [riderLocation, setRiderLocation] = useState<[number, number] | null>(null);
+  const [route, setRoute] = useState<RoadRoute | null>(null);
 
   const deliveryLat = order.deliveryAddress?.latitude ?? 28.6139;
   const deliveryLng = order.deliveryAddress?.longitude ?? 77.209;
@@ -61,7 +60,6 @@ const RiderOrderMap = ({ order }: Props) => {
         const longitude = pos.coords.longitude;
         setRiderLocation([latitude, longitude]);
 
-        // Throttle socket emits to at most once every 3s for battery & bandwidth
         const now = Date.now();
         if (socket && now - lastEmitAt >= 3000) {
           lastEmitAt = now;
@@ -77,8 +75,8 @@ const RiderOrderMap = ({ order }: Props) => {
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 5000,
-        timeout: 10000,
+        maximumAge: 0,
+        timeout: 12000,
       }
     );
 
@@ -87,15 +85,27 @@ const RiderOrderMap = ({ order }: Props) => {
     };
   }, [socket, order.userId, deliveryLat, deliveryLng]);
 
+  useEffect(() => {
+    if (!riderLocation) return;
+    let active = true;
+    fetchRoadRoute(riderLocation, deliveryLocation).then((r) => {
+      if (active) setRoute(r);
+    });
+    return () => {
+      active = false;
+    };
+  }, [riderLocation?.[0], riderLocation?.[1], deliveryLat, deliveryLng]);
+
   const currentCenter = riderLocation || deliveryLocation;
-  const points: [number, number][] = riderLocation
-    ? [riderLocation, deliveryLocation]
-    : [deliveryLocation];
+  const lineCoords = route?.coordinates ?? (riderLocation ? [riderLocation, deliveryLocation] : [deliveryLocation]);
 
   const distanceKm = riderLocation
-    ? calculateDistanceKm(riderLocation[0], riderLocation[1], deliveryLat, deliveryLng)
+    ? route?.distanceKm ?? calculateDistanceKm(riderLocation[0], riderLocation[1], deliveryLat, deliveryLng)
     : null;
-  const etaMins = distanceKm !== null ? estimateDeliveryMinutes(distanceKm) : null;
+  const etaMins =
+    distanceKm !== null
+      ? route?.durationMins ?? estimateDeliveryMinutes(distanceKm)
+      : null;
 
   return (
     <div className="rounded-3xl bg-white shadow-md border border-gray-100 p-4 space-y-3">
@@ -106,7 +116,7 @@ const RiderOrderMap = ({ order }: Props) => {
           </span>
           {distanceKm !== null && etaMins !== null && (
             <span className="text-[11px] font-semibold text-gray-500">
-              {distanceKm.toFixed(1)} km to drop • ~{etaMins} min
+              {distanceKm.toFixed(1)} km {route?.isRoadRoute ? "by road" : "straight-line"} • ~{etaMins} min
             </span>
           )}
         </div>
@@ -126,7 +136,7 @@ const RiderOrderMap = ({ order }: Props) => {
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <FitBounds points={points} />
+          <FitBounds points={lineCoords} />
 
           {riderLocation && (
             <Marker position={riderLocation} icon={riderIcon}>
@@ -140,10 +150,10 @@ const RiderOrderMap = ({ order }: Props) => {
 
           {riderLocation && (
             <Polyline
-              positions={[riderLocation, deliveryLocation]}
+              positions={lineCoords}
               color="#e23744"
-              weight={4}
-              dashArray="6, 8"
+              weight={route?.isRoadRoute ? 5 : 4}
+              dashArray={route?.isRoadRoute ? undefined : "6, 8"}
             />
           )}
         </MapContainer>

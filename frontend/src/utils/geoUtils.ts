@@ -30,3 +30,47 @@ export function estimateDeliveryMinutes(distanceKm: number): number {
   const prepTime = 15;
   return Math.max(20, transitTime + prepTime);
 }
+
+export interface RoadRoute {
+  coordinates: [number, number][]; // [lat, lng]
+  distanceKm: number;
+  durationMins: number;
+  isRoadRoute: boolean;
+}
+
+/**
+ * Fetches real driving road directions via OSRM with straight-line fallback.
+ */
+export async function fetchRoadRoute(
+  from: [number, number],
+  to: [number, number]
+): Promise<RoadRoute> {
+  const fallbackDistance = calculateDistanceKm(from[0], from[1], to[0], to[1]);
+  const fallback: RoadRoute = {
+    coordinates: [from, to],
+    distanceKm: fallbackDistance,
+    durationMins: estimateDeliveryMinutes(fallbackDistance),
+    isRoadRoute: false,
+  };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const url = `https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return fallback;
+    const data = await res.json();
+    const route = data?.routes?.[0];
+    const coords = route?.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) return fallback;
+    return {
+      coordinates: coords.map(([lng, lat]: [number, number]) => [lat, lng]),
+      distanceKm: Number((route.distance / 1000).toFixed(2)),
+      durationMins: Math.max(1, Math.ceil(route.duration / 60)),
+      isRoadRoute: true,
+    };
+  } catch {
+    return fallback;
+  }
+}

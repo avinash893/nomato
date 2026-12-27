@@ -128,7 +128,14 @@ const Navbar = () => {
     toast.loading("Detecting your live location via GPS...", { id: "gps" });
     const loc = await fetchLocation();
     if (loc) {
-      toast.success(`📍 Delivering to: ${loc.city || loc.formattedAddress}`, { id: "gps" });
+      if (typeof loc.accuracy === "number" && loc.accuracy > 2000) {
+        toast(
+          `📍 Approx location: ${loc.city || loc.formattedAddress} (±${Math.round(loc.accuracy / 1000)} km). Search to fine-tune.`,
+          { id: "gps", icon: "⚠️" }
+        );
+      } else {
+        toast.success(`📍 Delivering to: ${loc.city || loc.formattedAddress}`, { id: "gps" });
+      }
       setLocMenuOpen(false);
     } else {
       toast.error(

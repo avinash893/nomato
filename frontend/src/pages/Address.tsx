@@ -326,7 +326,7 @@ const AddressPage: React.FC = () => {
       navigator.geolocation.getCurrentPosition(
         (pos) => handleSetLocation(pos.coords.latitude, pos.coords.longitude),
         () => handleSetLocation(28.6139, 77.209),
-        { timeout: 8000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
       );
     } else {
       handleSetLocation(28.6139, 77.209);

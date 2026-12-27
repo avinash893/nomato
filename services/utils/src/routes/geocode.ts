@@ -124,7 +124,16 @@ router.get("/reverse", async (req: Request, res: Response) => {
     ]);
 
     const addr = osmData?.address || {};
-    const poiProps = photonData?.features?.[0]?.properties || {};
+    const poiFeature = photonData?.features?.[0];
+    let poiProps: any = {};
+    if (poiFeature?.geometry?.coordinates) {
+      const [pLon, pLat] = poiFeature.geometry.coordinates;
+      // Only accept Photon POI details if within ~150m of the actual pin
+      const approxDistDeg = Math.hypot(Number(pLat) - latitude, Number(pLon) - longitude);
+      if (approxDistDeg <= 0.0015) {
+        poiProps = poiFeature.properties || {};
+      }
+    }
 
     const landmark =
       osmData?.name ||
