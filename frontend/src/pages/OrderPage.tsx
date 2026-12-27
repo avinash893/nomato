@@ -140,8 +140,27 @@ const OrderPage = () => {
   }
 
   const currentStep = getStepIndex(order.status);
-  const deliveryLat = order.deliveryAddress?.latitude ?? 28.6139;
-  const deliveryLng = order.deliveryAddress?.longitude ?? 77.209;
+  const deliveryLat = order.deliveryAddress?.latitude ?? (order as any).address?.latitude ?? 28.6139;
+  const deliveryLng = order.deliveryAddress?.longitude ?? (order as any).address?.longitude ?? 77.209;
+  const displayAddress =
+    order.deliveryAddress?.fromattedAddress ||
+    (order as any).address?.formattedAddress ||
+    "Connaught Place, New Delhi";
+  const displayRestaurant =
+    order.restaurantName ||
+    (typeof order.restaurantId === "object" ? (order.restaurantId as any)?.name : "") ||
+    "Nomato Kitchen";
+  const displaySubtotal =
+    typeof order.subtotal === "number"
+      ? order.subtotal
+      : order.items.reduce((acc: number, item: any) => {
+          const qty = item.quauntity ?? item.quantity ?? 1;
+          const price = item.price ?? item.itemId?.price ?? 0;
+          return acc + qty * price;
+        }, 0);
+  const displayDelivery = typeof order.deliveryFee === "number" ? order.deliveryFee : displaySubtotal < 250 ? 49 : 0;
+  const displayPlatform = typeof order.platfromFee === "number" ? order.platfromFee : 7;
+  const displayPaymentStatus = order.paymentStatus || (order.paymentMethod === "cod" ? "pending" : "paid");
 
   return (
     <div className="min-h-screen bg-slate-50/60 pb-20 pt-6 px-4 sm:px-6 max-w-4xl mx-auto space-y-6">
@@ -172,6 +191,10 @@ const OrderPage = () => {
                 ? "Delivered Successfully! 🎉"
                 : order.status === "picked_up"
                 ? "Your rider is on the way! 🛵"
+                : order.status === "placed"
+                ? "Order placed — awaiting confirmation ✅"
+                : order.status === "accepted"
+                ? "Restaurant confirmed your order! 👍"
                 : "Kitchen is preparing your meal 🍳"}
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
@@ -256,23 +279,28 @@ const OrderPage = () => {
             <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <BiStore size={18} />
             </div>
-            <h3 className="text-sm font-bold text-gray-900">{order.restaurantName}</h3>
+            <h3 className="text-sm font-bold text-gray-900">{displayRestaurant}</h3>
           </div>
 
           <div className="space-y-2 pt-2 border-t border-gray-100">
-            {order.items.map((item, i) => (
-              <div key={i} className="flex justify-between items-center text-xs">
-                <span className="text-gray-700 font-medium">
-                  {item.quauntity}x {item.name}
-                </span>
-                <span className="text-gray-900 font-bold">₹{item.price * item.quauntity}</span>
-              </div>
-            ))}
+            {order.items.map((item: any, i: number) => {
+              const qty = item.quauntity ?? item.quantity ?? 1;
+              const name = item.name || item.itemId?.name || "Item";
+              const price = item.price ?? item.itemId?.price ?? 0;
+              return (
+                <div key={i} className="flex justify-between items-center text-xs">
+                  <span className="text-gray-700 font-medium">
+                    {qty}x {name}
+                  </span>
+                  <span className="text-gray-900 font-bold">₹{price * qty}</span>
+                </div>
+              );
+            })}
           </div>
 
           <div className="pt-3 border-t border-gray-100 text-xs text-gray-500 flex items-start gap-2">
             <BiMapPin size={16} className="shrink-0 text-red-500 mt-0.5" />
-            <p className="line-clamp-2">{order.deliveryAddress?.fromattedAddress}</p>
+            <p className="line-clamp-2">{displayAddress}</p>
           </div>
         </div>
 
@@ -283,15 +311,15 @@ const OrderPage = () => {
           <div className="space-y-2 pt-2 border-t border-gray-100 text-xs">
             <div className="flex justify-between text-gray-600">
               <span>Item Subtotal</span>
-              <span>₹{order.subtotal}</span>
+              <span>₹{displaySubtotal}</span>
             </div>
             <div className="flex justify-between text-gray-600">
               <span>Delivery Fee</span>
-              <span>₹{order.deliveryFee}</span>
+              <span>{displayDelivery === 0 ? "FREE" : `₹${displayDelivery}`}</span>
             </div>
             <div className="flex justify-between text-gray-600">
               <span>Platform Fee</span>
-              <span>₹{order.platfromFee}</span>
+              <span>₹{displayPlatform}</span>
             </div>
             <div className="flex justify-between text-sm font-extrabold text-gray-900 pt-2 border-t border-gray-100">
               <span>Total Paid</span>
@@ -304,7 +332,7 @@ const OrderPage = () => {
 
           <div className="pt-2">
             <span className="inline-block rounded-xl bg-gray-50 border border-gray-200 px-3 py-1 text-[11px] font-bold text-gray-600">
-              Paid via {order.paymentMethod?.toUpperCase()} • {order.paymentStatus?.toUpperCase()}
+              Paid via {order.paymentMethod?.toUpperCase()} • {displayPaymentStatus.toUpperCase()}
             </span>
           </div>
         </div>

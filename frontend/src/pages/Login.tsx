@@ -147,7 +147,15 @@ const Login = () => {
 
         {/* Footer info */}
         <p className="text-center text-gray-400 text-[11px] leading-relaxed pt-4 border-t border-gray-100">
-          By continuing, you agree to Nomato's Terms of Service and Privacy Policy.
+          By continuing, you agree to Nomato&apos;s{" "}
+          <a href="#/support" className="text-red-500 hover:underline font-medium">
+            Terms of Service
+          </a>{" "}
+          and{" "}
+          <a href="#/support" className="text-red-500 hover:underline font-medium">
+            Privacy Policy
+          </a>
+          .
         </p>
       </div>
     </div>

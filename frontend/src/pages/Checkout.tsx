@@ -126,27 +126,45 @@ const Checkout = () => {
 
       return data;
     } catch {
-      // Local demo order fallback
+      // Local demo order fallback matching exact IOrder schema
       const chosenAddr = addresses.find((a) => a._id === selectedAddressId) || addresses[0];
+      const orderItems = cart.map((c) => {
+        const item = c.itemId as IMenuItem;
+        const qty = c.quauntity ?? c.quantity ?? 1;
+        return {
+          itemId: item?._id || "",
+          name: item?.name || "Menu Item",
+          price: item?.price || 0,
+          quauntity: qty,
+        };
+      });
       const newOrder: any = {
         _id: `ord_${Date.now()}`,
         userId: "current_user",
-        restaurantId: restaurant,
-        items: cart,
+        restaurantId: restaurant?._id || "res_royal_tandoor",
+        restaurantName: restaurant?.name || "Nomato Kitchen",
+        items: orderItems,
+        subtotal: subTotal,
+        deliveryFee,
+        platfromFee: platformFee,
         totalAmount: grandTotal,
         status: "placed",
         paymentMethod: method,
-        address: chosenAddr,
+        paymentStatus: method === "cod" ? "pending" : "paid",
+        deliveryAddress: {
+          fromattedAddress: chosenAddr?.formattedAddress || "Connaught Place, New Delhi",
+          mobile: chosenAddr?.mobile || "9876543210",
+          latitude: chosenAddr?.latitude ?? 28.6328,
+          longitude: chosenAddr?.longitude ?? 77.2167,
+        },
         createdAt: new Date().toISOString(),
       };
 
       const localOrdersStr = localStorage.getItem("demo_orders");
       const localOrders = localOrdersStr ? JSON.parse(localOrdersStr) : [];
       localStorage.setItem("demo_orders", JSON.stringify([newOrder, ...localOrders]));
-      localStorage.removeItem("demo_cart");
-      if (fetchCart) await fetchCart();
 
-      return { orderId: newOrder._id, amount: grandTotal };
+      return { orderId: newOrder._id, amount: grandTotal, isLocalDemo: true };
     } finally {
       setCreatingOrder(false);
     }
@@ -172,8 +190,9 @@ const Checkout = () => {
       } catch {
         // Backend utils service unavailable/offline - simulate instant online demo checkout
         toast.success("Online payment approved (Sandbox Mode)! 🎉");
-        if (fetchCart) await fetchCart();
-        navigate(`/order/${orderId}`);
+        navigate(`/order/${orderId}`, { replace: true });
+        localStorage.removeItem("demo_cart");
+        if (fetchCart) setTimeout(() => { fetchCart(); }, 0);
         return;
       }
 
@@ -230,8 +249,11 @@ const Checkout = () => {
       if (!order) return;
 
       toast.success("Order placed successfully with Cash on Delivery! 🎉");
-      if (fetchCart) await fetchCart();
-      navigate(`/order/${order.orderId}`);
+      navigate(`/order/${order.orderId}`, { replace: true });
+      if (order.isLocalDemo) {
+        localStorage.removeItem("demo_cart");
+      }
+      if (fetchCart) setTimeout(() => { fetchCart(); }, 0);
     } catch (error: any) {
       console.error(error);
       toast.error(error.response?.data?.message || "Failed to place COD order");
@@ -249,7 +271,7 @@ const Checkout = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 pb-20 pt-6 px-4 sm:px-6 max-w-5xl mx-auto space-y-6">
+    <div className="min-h-screen bg-slate-50/50 pb-28 pt-6 px-4 sm:px-6 max-w-5xl mx-auto space-y-6">
       {/* Back Button */}
       <button
         onClick={() => navigate("/cart")}
@@ -427,19 +449,20 @@ const Checkout = () => {
               {cart.map((cartItem: ICartItem) => {
                 const item = cartItem.itemId as IMenuItem;
                 if (!item) return null;
+                const itemQty = cartItem.quauntity ?? cartItem.quantity ?? 1;
 
                 return (
                   <div key={cartItem._id} className="flex justify-between items-center text-xs">
                     <div className="flex items-center gap-2">
                       <span className="w-5 h-5 rounded-md bg-gray-100 text-gray-700 flex items-center justify-center font-bold text-[10px]">
-                        {cartItem.quauntity}x
+                        {itemQty}x
                       </span>
                       <span className="font-semibold text-gray-800 line-clamp-1 max-w-[170px]">
                         {item.name}
                       </span>
                     </div>
                     <span className="font-bold text-gray-900">
-                      ₹{item.price * cartItem.quauntity}
+                      ₹{item.price * itemQty}
                     </span>
                   </div>
                 );

@@ -285,7 +285,7 @@ export function buildCompactContext(
 export function getProfileChips(profile: MiniAIProfile): string[] {
   const chips: string[] = [];
   if (profile.diet) chips.push(profile.diet);
-  if (profile.spice) chips.push(`${profile.spice} spice`);
+  if (profile.spice) chips.push(profile.spice === "medium" ? "medium spice" : profile.spice);
   if (profile.budget) chips.push(profile.budget);
   for (const a of profile.allergens.slice(0, 2)) chips.push(`no ${a}`);
   for (const c of profile.cuisines.slice(0, 2)) chips.push(c);
@@ -374,5 +374,12 @@ export function getPersonalizedFallbackReply(
       `• **${entry.item.name}** — ₹${entry.item.price} (${entry.restaurant.name}${entry.item.isVeg ? ", Veg" : ""})`
   );
 
-  return `${greeting}top picks for you${prefsNote}:\n${lines.join("\n")}\n\nWant to filter by spice level, budget, or add one to your cart?`;
+  const vegBiryaniNote =
+    q.includes("biryani") &&
+    (profile.diet === "veg" || profile.diet === "vegan" || profile.diet === "jain") &&
+    !ranked.some((r) => r.entry.item.name.toLowerCase().includes("biryani"))
+      ? "\n*(Skipped non-veg Royal Dum Biryani to respect your veg preference.)*"
+      : "";
+
+  return `${greeting}top picks for you${prefsNote}:\n${lines.join("\n")}${vegBiryaniNote}\n\nWant to filter by spice level, budget, or add one to your cart?`;
 }

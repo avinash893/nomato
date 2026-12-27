@@ -232,7 +232,7 @@ const Home = () => {
       </div>
 
       {/* Cuisines & Interactive Filter Bar */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-sm py-3 px-4 sm:px-8">
+      <div className="sticky top-16 z-20 bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-sm py-3 px-4 sm:px-8">
         <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
           {/* Main Clickable Filters Button */}
           <button
@@ -357,7 +357,7 @@ const Home = () => {
               {search ? `Results for "${search}"` : "Nearby Restaurants"}
             </h2>
             <p className="text-xs text-gray-500">
-              {filteredRestaurants.length} kitchens ready to take your order
+              {loading ? "Finding kitchens near you..." : `${filteredRestaurants.length} kitchens ready to take your order`}
             </p>
           </div>
 

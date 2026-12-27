@@ -33,6 +33,14 @@ if (CLOUD_NAME && CLOUD_API_KEY && CLOUD_SECRET_KEY) {
   );
 }
 
+app.get("/", (_req, res) => {
+  res.json({ status: "ok", service: "utils" });
+});
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", service: "utils", uptimeSec: Math.round(process.uptime()) });
+});
+
 app.use("/api", uploadRouter);
 app.use("/api/geocode", geocodeRouter);
 app.use("/api/payment", paymentRouter);

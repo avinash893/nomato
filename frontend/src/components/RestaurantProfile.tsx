@@ -153,7 +153,10 @@ const RestaurantProfile: React.FC<RestaurantProfileProps> = ({
           <div>
             <div className="flex items-center gap-3">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Store ID: {restaurant._id.slice(-6).toUpperCase()}
+                Store ID:{" "}
+                {restaurant._id.startsWith("res_")
+                  ? restaurant._id.replace(/^res_/, "").replaceAll("_", "-").toUpperCase()
+                  : restaurant._id.slice(-6).toUpperCase()}
               </span>
               {restaurant.phone && (
                 <div className="flex items-center gap-1 text-xs text-gray-600 font-medium bg-gray-50 px-2.5 py-1 rounded-lg">

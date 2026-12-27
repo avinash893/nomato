@@ -1,4 +1,5 @@
-import { HashRouter as Router, Routes, Route } from "react-router-dom";
+import { HashRouter as Router, Routes, Route, useLocation } from "react-router-dom";
+import { useEffect } from "react";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import { Toaster } from "react-hot-toast";
@@ -26,6 +27,14 @@ import About from "./pages/About";
 import Careers from "./pages/Careers";
 import Footer from "./components/Footer";
 
+const ScrollToTop = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+  }, [pathname]);
+  return null;
+};
+
 const App = () => {
   const { user, loading } = useAppData();
 
@@ -41,6 +50,7 @@ const App = () => {
   if (user && user.role === "seller") {
     return (
       <Router>
+        <ScrollToTop />
         <div className="min-h-screen flex flex-col justify-between">
           <div>
             <Navbar />
@@ -66,7 +76,7 @@ const App = () => {
           </div>
           <Footer />
         </div>
-        <Toaster position="top-center" />
+        <Toaster position="top-right" containerStyle={{ top: 76 }} />
         <ChatBot />
       </Router>
     );
@@ -75,6 +85,7 @@ const App = () => {
   if (user && user.role === "rider") {
     return (
       <Router>
+        <ScrollToTop />
         <div className="min-h-screen flex flex-col justify-between">
           <div>
             <Navbar />
@@ -99,7 +110,7 @@ const App = () => {
           </div>
           <Footer />
         </div>
-        <Toaster position="top-center" />
+        <Toaster position="top-right" containerStyle={{ top: 76 }} />
         <ChatBot />
       </Router>
     );
@@ -107,6 +118,7 @@ const App = () => {
 
   return (
     <Router>
+      <ScrollToTop />
       <div className="min-h-screen flex flex-col justify-between">
         <div>
           <Navbar />
@@ -142,7 +154,7 @@ const App = () => {
         </div>
         <Footer />
       </div>
-      <Toaster position="top-center" />
+      <Toaster position="top-right" containerStyle={{ top: 76 }} />
       <ChatBot />
     </Router>
   );

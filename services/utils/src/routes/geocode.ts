@@ -251,13 +251,37 @@ router.get("/search", async (req: Request, res: Response) => {
   }
 
   try {
-    // Photon is fast and great for autocomplete; fall back to Nominatim if empty
-    const photonData = await fetchJsonWithTimeout(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lang=en`
-    );
+    // Query Photon (biased to India) and OSM Nominatim (countrycodes=in) in parallel
+    // so Indian campuses/towns like "IIIT Una" rank accurately instead of overseas hits
+    const [osmIndia, photonData] = await Promise.all([
+      fetchJsonWithTimeout(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=5&addressdetails=1&countrycodes=in&accept-language=en`,
+        { "User-Agent": USER_AGENT, "Accept-Language": "en" }
+      ),
+      fetchJsonWithTimeout(
+        `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lang=en&lat=20.5937&lon=78.9629`
+      ),
+    ]);
 
     let results: any[] = [];
-    if (Array.isArray(photonData?.features) && photonData.features.length > 0) {
+    if (Array.isArray(osmIndia) && osmIndia.length > 0) {
+      results = osmIndia.map((item: any) => {
+        const a = item.address || {};
+        const city = sanitizeToEnglish(
+          a.city || a.town || a.village || a.suburb || a.county || item.name || ""
+        );
+        return {
+          latitude: Number(item.lat),
+          longitude: Number(item.lon),
+          formattedAddress: sanitizeToEnglish(item.display_name || city),
+          city: city || "Selected Location",
+          state: sanitizeToEnglish(a.state || ""),
+          pincode: sanitizeToEnglish(a.postcode || ""),
+        };
+      });
+    }
+
+    if (results.length === 0 && Array.isArray(photonData?.features) && photonData.features.length > 0) {
       results = photonData.features
         .map((f: any) => {
           const coords = f?.geometry?.coordinates;
@@ -287,12 +311,13 @@ router.get("/search", async (req: Request, res: Response) => {
     }
 
     if (results.length === 0) {
-      const osmList = await fetchJsonWithTimeout(
+      // Global fallback if nothing matched inside India
+      const osmGlobal = await fetchJsonWithTimeout(
         `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=5&addressdetails=1&accept-language=en`,
         { "User-Agent": USER_AGENT, "Accept-Language": "en" }
       );
-      if (Array.isArray(osmList)) {
-        results = osmList.map((item: any) => {
+      if (Array.isArray(osmGlobal)) {
+        results = osmGlobal.map((item: any) => {
           const a = item.address || {};
           const city = sanitizeToEnglish(
             a.city || a.town || a.village || a.suburb || a.county || item.name || ""

@@ -151,7 +151,18 @@ router.post("/", chatRateLimiter, async (req, res) => {
         }
       } catch (err: any) {
         lastError = err;
-        console.warn(`[Gemini Route] Model ${model} failed, trying next:`, err?.message);
+        const msg = String(err?.message || "");
+        console.warn(`[Gemini Route] Model ${model} failed, trying next:`, msg);
+        // Stop retrying other models on auth/key errors — they affect every model
+        if (
+          err?.status === 401 ||
+          err?.status === 403 ||
+          msg.includes("UNAUTHENTICATED") ||
+          msg.includes("API_KEY_INVALID") ||
+          msg.includes("ACCOUNT_STATE_INVALID")
+        ) {
+          break;
+        }
       }
     }
 

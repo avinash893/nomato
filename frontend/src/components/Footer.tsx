@@ -5,7 +5,7 @@ import { FaHeart, FaEnvelope, FaHeadset, FaShieldAlt } from "react-icons/fa";
 const Footer: React.FC = () => {
   return (
     <footer className="bg-gray-900 text-gray-300 mt-16 border-t border-gray-800">
-      <div className="max-w-7xl mx-auto px-6 py-12">
+      <div className="max-w-7xl mx-auto px-6 pt-12 pb-24 sm:pb-20">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           {/* Brand & About */}
           <div className="space-y-4">
@@ -104,7 +104,7 @@ const Footer: React.FC = () => {
                   className="flex items-center gap-2 hover:text-red-400 transition text-gray-300"
                 >
                   <FaEnvelope className="text-red-400" />
-                  <span className="break-all">support.wehear@gmail.com</span>
+                  <span className="whitespace-nowrap text-xs sm:text-sm">support.wehear@gmail.com</span>
                 </a>
               </li>
               <li className="flex items-center gap-2 text-xs text-gray-400 pt-2">

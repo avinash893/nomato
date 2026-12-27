@@ -172,22 +172,22 @@ const Navbar = () => {
 
   return (
     <nav className="sticky top-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-sm">
-      <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-4">
+      <div className="max-w-7xl mx-auto h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left Section: Brand & Location Picker */}
-        <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-5 min-w-0 flex-1">
           <Link
             to="/"
-            className="text-xl sm:text-2xl font-black tracking-tight text-red-600 hover:text-red-700 transition flex items-center gap-1.5 shrink-0"
+            className="text-lg sm:text-2xl font-black tracking-tight text-red-600 hover:text-red-700 transition flex items-center gap-1 shrink-0"
           >
             <span>🍅</span>
-            <span>Nomato</span>
+            <span className="hidden xs:inline sm:inline">Nomato</span>
           </Link>
 
-          <div className="relative" ref={locMenuRef}>
+          <div className="relative min-w-0 flex-1 max-w-[140px] sm:max-w-[260px]" ref={locMenuRef}>
             <button
               type="button"
               onClick={() => setLocMenuOpen((o) => !o)}
-              className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gray-50 hover:bg-gray-100 active:scale-[0.98] border border-gray-100 transition max-w-[155px] sm:max-w-[260px] cursor-pointer text-left"
+              className="w-full flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-xl bg-gray-50 hover:bg-gray-100 active:scale-[0.98] border border-gray-100 transition cursor-pointer text-left"
               title="Change delivery location"
             >
               <BiMapPin
@@ -358,22 +358,22 @@ const Navbar = () => {
               )}
 
               {user?.role === "customer" && (
-                <>
-                  <Link
-                    to="/orders"
-                    className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 hover:text-red-600 transition"
-                  >
-                    <BiReceipt size={18} className="text-gray-500" />
-                    <span className="hidden sm:inline">Orders</span>
-                  </Link>
+                <Link
+                  to="/orders"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 hover:text-red-600 transition"
+                >
+                  <BiReceipt size={18} className="text-gray-500" />
+                  <span className="hidden sm:inline">Orders</span>
+                </Link>
+              )}
 
-                  <Link
-                    to="/admin"
-                    className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 hover:text-red-600 transition"
-                  >
-                    <span className="hidden sm:inline">Admin</span>
-                  </Link>
-                </>
+              {user?.role === "admin" && (
+                <Link
+                  to="/admin"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-xl hover:bg-purple-100 transition"
+                >
+                  <span>Admin</span>
+                </Link>
               )}
 
               <Link

@@ -6,6 +6,7 @@ import { BiTrash, BiRupee } from "react-icons/bi";
 import { VscLoading } from "react-icons/vsc";
 import axios from "axios";
 import { restaurantService } from "../config";
+import { SHOWCASE_RESTAURANTS } from "../data/showcaseData";
 import toast from "react-hot-toast";
 import { useAppData } from "../context/AppContext";
 
@@ -80,6 +81,7 @@ const MenuItems: React.FC<MenuItemsProps> = ({ items, onItemDeleted, isSeller })
             headers: {
               Authorization: `Bearer ${token}`,
             },
+            timeout: 1800,
           }
         );
 
@@ -108,22 +110,26 @@ const MenuItems: React.FC<MenuItemsProps> = ({ items, onItemDeleted, isSeller })
           (c: any) => c.itemId?._id === itemId
         );
         if (existingIdx > -1) {
-          localCart[existingIdx].quantity += 1;
+          const nextQty = (localCart[existingIdx].quauntity ?? localCart[existingIdx].quantity ?? 0) + 1;
+          localCart[existingIdx].quantity = nextQty;
+          localCart[existingIdx].quauntity = nextQty;
         } else {
+          const showcaseRes = SHOWCASE_RESTAURANTS[restaurantId]?.restaurant;
           localCart.push({
             _id: `cart_${Date.now()}_${Math.random().toString(36).substring(7)}`,
             userId: "current_user",
             restaurantId:
               typeof targetItem.restaurantId === "object"
                 ? targetItem.restaurantId
-                : {
+                : showcaseRes || {
                     _id: restaurantId,
-                    name: "Selected Kitchen",
+                    name: "Nomato Kitchen",
                     isOpen: true,
                     autoLocation: { formattedAddress: "Connaught Place, New Delhi" },
                   },
             itemId: targetItem,
             quantity: 1,
+            quauntity: 1,
           });
         }
 

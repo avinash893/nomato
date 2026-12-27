@@ -16,6 +16,14 @@ app.use(express.urlencoded({ extended: true }));
 
 initSocket(server);
 
+app.get("/", (_req, res) => {
+  res.json({ status: "ok", service: "realtime" });
+});
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", service: "realtime", uptimeSec: Math.round(process.uptime()) });
+});
+
 app.use("/api/v1/internal", internalRoutes);
 
 const PORT = Number(process.env.PORT) || 5005;

@@ -218,7 +218,9 @@ const OrderRow = ({
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-base font-bold text-gray-900 group-hover:text-red-600 transition">
-              {order.restaurantName || "Restaurant"}
+              {order.restaurantName ||
+                (typeof order.restaurantId === "object" ? (order.restaurantId as any)?.name : "") ||
+                "Nomato Kitchen"}
             </h3>
             <span className="text-xs text-gray-400 font-medium">#{order._id.slice(-6).toUpperCase()}</span>
           </div>
@@ -238,7 +240,13 @@ const OrderRow = ({
 
       <div className="text-xs text-gray-600 bg-gray-50/70 p-3 rounded-2xl border border-gray-100 flex items-center justify-between">
         <span className="line-clamp-1 max-w-md">
-          {order.items.map((item) => `${item.quauntity}x ${item.name}`).join(", ")}
+          {order.items
+            .map((item: any) => {
+              const qty = item.quauntity ?? item.quantity ?? 1;
+              const name = item.name || item.itemId?.name || "Item";
+              return `${qty}x ${name}`;
+            })
+            .join(", ")}
         </span>
         <div className="flex items-center font-extrabold text-sm text-gray-900 shrink-0 ml-3">
           <BiRupee size={16} />

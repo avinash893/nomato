@@ -50,6 +50,7 @@ const Cart = () => {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("token")}`,
           },
+          timeout: 1800,
         }
       );
       await fetchCart();
@@ -60,7 +61,9 @@ const Cart = () => {
         const localCart = JSON.parse(localCartStr);
         const idx = localCart.findIndex((c: any) => c.itemId?._id === itemId);
         if (idx > -1) {
-          localCart[idx].quantity += 1;
+          const nextQty = (localCart[idx].quauntity ?? localCart[idx].quantity ?? 0) + 1;
+          localCart[idx].quantity = nextQty;
+          localCart[idx].quauntity = nextQty;
           localStorage.setItem("demo_cart", JSON.stringify(localCart));
           if (fetchCart) await fetchCart();
         }
@@ -80,6 +83,7 @@ const Cart = () => {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("token")}`,
           },
+          timeout: 1800,
         }
       );
       await fetchCart();
@@ -90,8 +94,10 @@ const Cart = () => {
         let localCart = JSON.parse(localCartStr);
         const idx = localCart.findIndex((c: any) => c.itemId?._id === itemId);
         if (idx > -1) {
-          if (localCart[idx].quantity > 1) {
-            localCart[idx].quantity -= 1;
+          const curQty = localCart[idx].quauntity ?? localCart[idx].quantity ?? 1;
+          if (curQty > 1) {
+            localCart[idx].quantity = curQty - 1;
+            localCart[idx].quauntity = curQty - 1;
           } else {
             localCart = localCart.filter((c: any) => c.itemId?._id !== itemId);
           }
@@ -181,6 +187,7 @@ const Cart = () => {
               const item = cartItem.itemId as IMenuItem;
               if (!item) return null;
               const isLoading = loadingItemId === item._id;
+              const itemQty = cartItem.quauntity ?? cartItem.quantity ?? 1;
 
               return (
                 <div
@@ -214,7 +221,7 @@ const Cart = () => {
                         <BiMinus size={14} />
                       )}
                     </button>
-                    <span className="font-bold text-xs px-1 text-gray-800">{cartItem.quauntity}</span>
+                    <span className="font-bold text-xs px-1 text-gray-800">{itemQty}</span>
                     <button
                       className="w-7 h-7 flex items-center justify-center rounded-xl bg-white text-gray-700 hover:bg-gray-100 shadow-xs transition disabled:opacity-40 cursor-pointer"
                       disabled={isLoading}
@@ -230,7 +237,7 @@ const Cart = () => {
 
                   <div className="text-right font-extrabold text-sm text-gray-900 w-16 shrink-0 flex items-center justify-end">
                     <BiRupee size={15} />
-                    <span>{item.price * cartItem.quauntity}</span>
+                    <span>{item.price * itemQty}</span>
                   </div>
                 </div>
               );

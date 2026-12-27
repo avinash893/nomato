@@ -369,6 +369,7 @@ const AddressPage: React.FC = () => {
 
       toast.success(`${label} address saved!`);
       setMobile("");
+      setFormattedAddress("");
       fetchAddresses();
     } catch {
       const newAddr: IAddress = {
@@ -386,6 +387,7 @@ const AddressPage: React.FC = () => {
       setAddresses(updated);
       toast.success(`${label} address saved!`);
       setMobile("");
+      setFormattedAddress("");
     } finally {
       setAdding(false);
     }
