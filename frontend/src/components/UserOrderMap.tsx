@@ -1,18 +1,36 @@
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
+import { useEffect } from "react";
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { calculateDistanceKm, estimateDeliveryMinutes } from "../utils/geoUtils";
 
 const riderIcon = new L.DivIcon({
   html: `<div style="font-size: 26px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">🛵</div>`,
   iconSize: [30, 30],
+  iconAnchor: [15, 15],
   className: "custom-leaflet-rider-icon",
 });
 
 const deliveryIcon = new L.DivIcon({
   html: `<div style="font-size: 26px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">🏠</div>`,
   iconSize: [30, 30],
+  iconAnchor: [15, 24],
   className: "custom-leaflet-drop-icon",
 });
+
+const FitBounds = ({ points }: { points: [number, number][] }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (points.length === 0) return;
+    if (points.length === 1) {
+      map.setView(points[0], 15, { animate: true });
+      return;
+    }
+    const bounds = L.latLngBounds(points);
+    map.fitBounds(bounds, { padding: [45, 45], maxZoom: 16, animate: true });
+  }, [map, points]);
+  return null;
+};
 
 interface Props {
   riderLocation: [number, number];
@@ -20,13 +38,26 @@ interface Props {
 }
 
 const UserOrderMap = ({ riderLocation, deliveryLocation }: Props) => {
+  const distanceKm = calculateDistanceKm(
+    riderLocation[0],
+    riderLocation[1],
+    deliveryLocation[0],
+    deliveryLocation[1]
+  );
+  const etaMins = estimateDeliveryMinutes(distanceKm);
+
   return (
     <div className="rounded-3xl bg-white shadow-md border border-gray-100 p-4 space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-xs font-extrabold text-gray-800">
-          Live Delivery Partner Location
-        </span>
-        <span className="text-[10px] font-bold text-red-600 bg-red-50 px-2.5 py-0.5 rounded-full border border-red-200 animate-pulse">
+      <div className="flex items-center justify-between px-1 gap-2">
+        <div>
+          <span className="text-xs font-extrabold text-gray-800 block">
+            Live Delivery Partner Location
+          </span>
+          <span className="text-[11px] font-semibold text-gray-500">
+            {distanceKm.toFixed(1)} km away • ETA ~{etaMins} min
+          </span>
+        </div>
+        <span className="text-[10px] font-bold text-red-600 bg-red-50 px-2.5 py-0.5 rounded-full border border-red-200 animate-pulse shrink-0">
           Live Tracking
         </span>
       </div>
@@ -42,8 +73,9 @@ const UserOrderMap = ({ riderLocation, deliveryLocation }: Props) => {
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          <FitBounds points={[riderLocation, deliveryLocation]} />
           <Marker position={riderLocation} icon={riderIcon}>
-            <Popup>Delivery Partner</Popup>
+            <Popup>Delivery Partner ({distanceKm.toFixed(1)} km)</Popup>
           </Marker>
           <Marker position={deliveryLocation} icon={deliveryIcon}>
             <Popup>Your Delivery Address</Popup>

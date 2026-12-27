@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { FaUtensils, FaMotorcycle, FaShieldAlt, FaLeaf, FaArrowRight } from "react-icons/fa";
+import { FaUtensils, FaMotorcycle, FaShieldAlt, FaArrowRight } from "react-icons/fa";
 
 const About: React.FC = () => {
   return (

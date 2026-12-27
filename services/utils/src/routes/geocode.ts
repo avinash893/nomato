@@ -2,13 +2,58 @@ import express, { Request, Response } from "express";
 
 const router = express.Router();
 
+const USER_AGENT = "NomatoFoodDelivery/1.0 (contact@nomato.com)";
+const FETCH_TIMEOUT_MS = 4500;
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+const reverseCache = new Map<string, CacheEntry<any>>();
+const searchCache = new Map<string, CacheEntry<any>>();
+
+function getCached<T>(map: Map<string, CacheEntry<T>>, key: string): T | null {
+  const entry = map.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    map.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function setCached<T>(map: Map<string, CacheEntry<T>>, key: string, value: T): void {
+  if (map.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
+}
+
+async function fetchJsonWithTimeout(url: string, headers: Record<string, string> = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { headers, signal: controller.signal });
+    if (!res.ok) return null;
+    return (await res.json()) as any;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Remove Hindi/Devanagari script and extraneous symbols
+ * Remove Devanagari script and normalize whitespace/commas
  */
 function sanitizeToEnglish(text: string): string {
   if (!text) return "";
   return text
-    .replace(/[\u0900-\u097F]/gu, "") // Strip Devanagari characters
+    .replace(/[\u0900-\u097F]/gu, "")
     .replace(/\s*,\s*,\s*/g, ", ")
     .replace(/^\s*,\s*/, "")
     .replace(/\s*,\s*$/, "")
@@ -16,9 +61,6 @@ function sanitizeToEnglish(text: string): string {
     .trim();
 }
 
-/**
- * Clean and combine address parts into a coherent English address
- */
 function buildEnglishAddress(parts: (string | undefined | null)[]): string {
   const seen = new Set<string>();
   const cleaned: string[] = [];
@@ -38,72 +80,54 @@ function buildEnglishAddress(parts: (string | undefined | null)[]): string {
 }
 
 router.get("/reverse", async (req: Request, res: Response) => {
-  const lat = req.query.lat || req.query.latitude;
-  const lon = req.query.lon || req.query.longitude;
+  const latRaw = req.query.lat ?? req.query.latitude;
+  const lonRaw = req.query.lon ?? req.query.longitude;
 
-  if (!lat || !lon) {
+  if (latRaw === undefined || lonRaw === undefined) {
     res.status(400).json({ error: "Missing latitude or longitude parameters" });
     return;
   }
 
-  const latitude = parseFloat(lat.toString());
-  const longitude = parseFloat(lon.toString());
+  const latitude = Number(latRaw);
+  const longitude = Number(lonRaw);
 
-  if (isNaN(latitude) || isNaN(longitude)) {
-    res.status(400).json({ error: "Invalid latitude or longitude" });
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    res.status(400).json({ error: "Invalid latitude or longitude range" });
+    return;
+  }
+
+  // Round to ~11m grid for efficient caching
+  const cacheKey = `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+  const cached = getCached(reverseCache, cacheKey);
+  if (cached) {
+    res.json(cached);
     return;
   }
 
   try {
-    // 1. Proximity POI / Campus / Landmark Detection via Photon API
-    let poiProps: any = {};
-    let poiLat: number | null = null;
-    let poiLon: number | null = null;
+    // Run OSM Nominatim & Photon in parallel with strict timeouts (no 1.1km snapping!)
+    const [osmData, photonData] = await Promise.all([
+      fetchJsonWithTimeout(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&addressdetails=1&zoom=18&accept-language=en`,
+        { "User-Agent": USER_AGENT, "Accept-Language": "en" }
+      ),
+      fetchJsonWithTimeout(
+        `https://photon.komoot.io/reverse?lat=${latitude}&lon=${longitude}`
+      ),
+    ]);
 
-    try {
-      const photonUrl = `https://photon.komoot.io/reverse?lat=${latitude}&lon=${longitude}`;
-      const photonRes = await fetch(photonUrl);
-      if (photonRes.ok) {
-        const photonData = (await photonRes.json()) as any;
-        const poi = photonData.features?.[0];
-        if (poi) {
-          poiProps = poi.properties || {};
-          if (poi.geometry?.coordinates) {
-            [poiLon, poiLat] = poi.geometry.coordinates;
-          }
-        }
-      }
-    } catch (photonErr) {
-      console.warn("Photon proximity lookup error:", photonErr);
-    }
+    const addr = osmData?.address || {};
+    const poiProps = photonData?.features?.[0]?.properties || {};
 
-    // 2. OpenStreetMap Detailed Address Resolution
-    let osmData: any = {};
-    try {
-      // Query target coordinates or snap to nearby campus/landmark node if found
-      const queryLat = poiLat && Math.abs(poiLat - latitude) < 0.01 ? poiLat : latitude;
-      const queryLon = poiLon && Math.abs(poiLon - longitude) < 0.01 ? poiLon : longitude;
-
-      const osmUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${queryLat}&lon=${queryLon}&addressdetails=1&zoom=18&accept-language=en`;
-      const osmRes = await fetch(osmUrl, {
-        headers: {
-          "User-Agent": "NomatoFoodDelivery/1.0 (contact@nomato.com)",
-          "Accept-Language": "en",
-        },
-      });
-
-      if (osmRes.ok) {
-        osmData = (await osmRes.json()) as any;
-      }
-    } catch (osmErr) {
-      console.warn("OSM Nominatim lookup error:", osmErr);
-    }
-
-    const addr = osmData.address || {};
-
-    // Extract landmark (e.g. Indian Institute of Information Technology, Una)
     const landmark =
-      osmData.name ||
+      osmData?.name ||
       addr.amenity ||
       addr.university ||
       addr.college ||
@@ -114,55 +138,36 @@ router.get("/reverse", async (req: Request, res: Response) => {
       poiProps.name ||
       "";
 
-    // Extract road / highway (e.g. NH503A, MDR130)
     const road = addr.road || poiProps.street || "";
 
-    // Extract village / sublocality / hamlet (e.g. Saloh, Panoh, Uchri)
-    const village =
-      addr.village ||
-      addr.hamlet ||
+    const locality =
       addr.suburb ||
       addr.neighbourhood ||
+      addr.village ||
+      addr.hamlet ||
       addr.residential ||
       "";
 
-    // Extract town / city (e.g. Una, Garhwa)
-    const town = addr.town || addr.city || poiProps.city || "";
-
-    // Extract county / district
+    const town = addr.city || addr.town || poiProps.city || "";
     const county = addr.county || addr.state_district || poiProps.county || "";
-
-    // Extract state & country
     const state = addr.state || poiProps.state || "";
     const country = addr.country || poiProps.country || "India";
 
-    // Extract PIN code (postal code)
     let pincode = addr.postcode || poiProps.postcode || "";
-
-    // Fallback lookup at zoom 14 for missing postal code
     if (!pincode) {
-      try {
-        const osmUrl14 = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&addressdetails=1&zoom=14&accept-language=en`;
-        const osmRes14 = await fetch(osmUrl14, {
-          headers: {
-            "User-Agent": "NomatoFoodDelivery/1.0 (contact@nomato.com)",
-            "Accept-Language": "en",
-          },
-        });
-        if (osmRes14.ok) {
-          const osmData14 = (await osmRes14.json()) as any;
-          if (osmData14.address?.postcode) {
-            pincode = osmData14.address.postcode;
-          }
-        }
-      } catch {}
+      const osm14 = await fetchJsonWithTimeout(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&addressdetails=1&zoom=14&accept-language=en`,
+        { "User-Agent": USER_AGENT, "Accept-Language": "en" }
+      );
+      if (osm14?.address?.postcode) {
+        pincode = osm14.address.postcode;
+      }
     }
 
-    // Assemble address parts in clear geographical hierarchy
     const parts = [
       landmark,
       road,
-      village,
+      locality,
       town,
       county && county !== town ? county : "",
       state,
@@ -171,43 +176,147 @@ router.get("/reverse", async (req: Request, res: Response) => {
     ];
 
     let formattedAddress = buildEnglishAddress(parts);
-
-    // Fallback if parts were sparse
-    if (!formattedAddress && osmData.display_name) {
+    if (!formattedAddress && osmData?.display_name) {
       formattedAddress = sanitizeToEnglish(osmData.display_name);
     }
 
+    // Safely append postcode without regex injection
     if (pincode && !formattedAddress.includes(pincode)) {
-      if (formattedAddress.toLowerCase().endsWith(country.toLowerCase())) {
-        formattedAddress = formattedAddress.replace(
-          new RegExp(`,?\\s*${country}$`, "i"),
-          `, ${pincode}, ${country}`
-        );
+      const cleanCountry = sanitizeToEnglish(country);
+      if (
+        cleanCountry &&
+        formattedAddress.toLowerCase().endsWith(cleanCountry.toLowerCase())
+      ) {
+        const prefix = formattedAddress
+          .slice(0, formattedAddress.length - cleanCountry.length)
+          .replace(/,\s*$/, "")
+          .trim();
+        formattedAddress = prefix
+          ? `${prefix}, ${pincode}, ${cleanCountry}`
+          : `${pincode}, ${cleanCountry}`;
       } else {
-        formattedAddress = `${formattedAddress}, ${pincode}`;
+        formattedAddress = formattedAddress
+          ? `${formattedAddress}, ${pincode}`
+          : pincode;
       }
     }
 
+    // Prefer actual town/city/locality for navbar display rather than a random shop/building name
     const cleanCity =
-      sanitizeToEnglish(landmark || town || county) || "Detected Location";
+      sanitizeToEnglish(town || locality || county || landmark) || "Detected Location";
 
-    res.json({
+    const payload = {
       success: true,
       latitude,
       longitude,
       formattedAddress:
         formattedAddress ||
         `Location at ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
-      pincode: pincode || "",
+      pincode: sanitizeToEnglish(pincode),
       city: cleanCity,
       landmark: sanitizeToEnglish(landmark),
       road: sanitizeToEnglish(road),
       state: sanitizeToEnglish(state),
       country: sanitizeToEnglish(country),
-    });
-  } catch (error: any) {
+    };
+
+    if (osmData || photonData) {
+      setCached(reverseCache, cacheKey, payload);
+    }
+
+    res.json(payload);
+  } catch (error) {
     console.error("Reverse geocoding error:", error);
     res.status(500).json({ error: "Failed to reverse geocode location" });
+  }
+});
+
+/**
+ * Forward geocoding / address autocomplete
+ * GET /api/geocode/search?q=Connaught+Place
+ */
+router.get("/search", async (req: Request, res: Response) => {
+  const rawQuery = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (rawQuery.length < 2) {
+    res.json({ success: true, results: [] });
+    return;
+  }
+
+  const query = rawQuery.slice(0, 120);
+  const cacheKey = query.toLowerCase();
+  const cached = getCached(searchCache, cacheKey);
+  if (cached) {
+    res.json(cached);
+    return;
+  }
+
+  try {
+    // Photon is fast and great for autocomplete; fall back to Nominatim if empty
+    const photonData = await fetchJsonWithTimeout(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lang=en`
+    );
+
+    let results: any[] = [];
+    if (Array.isArray(photonData?.features) && photonData.features.length > 0) {
+      results = photonData.features
+        .map((f: any) => {
+          const coords = f?.geometry?.coordinates;
+          const p = f?.properties || {};
+          if (!Array.isArray(coords) || coords.length < 2) return null;
+          const [longitude, latitude] = coords;
+          const formattedAddress = buildEnglishAddress([
+            p.name,
+            p.street,
+            p.district,
+            p.city,
+            p.state,
+            p.postcode,
+            p.country,
+          ]);
+          const city = sanitizeToEnglish(p.city || p.district || p.name || p.state);
+          return {
+            latitude: Number(latitude),
+            longitude: Number(longitude),
+            formattedAddress: formattedAddress || city,
+            city: city || "Selected Location",
+            state: sanitizeToEnglish(p.state || ""),
+            pincode: sanitizeToEnglish(p.postcode || ""),
+          };
+        })
+        .filter(Boolean);
+    }
+
+    if (results.length === 0) {
+      const osmList = await fetchJsonWithTimeout(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=5&addressdetails=1&accept-language=en`,
+        { "User-Agent": USER_AGENT, "Accept-Language": "en" }
+      );
+      if (Array.isArray(osmList)) {
+        results = osmList.map((item: any) => {
+          const a = item.address || {};
+          const city = sanitizeToEnglish(
+            a.city || a.town || a.village || a.suburb || a.county || item.name || ""
+          );
+          return {
+            latitude: Number(item.lat),
+            longitude: Number(item.lon),
+            formattedAddress: sanitizeToEnglish(item.display_name || city),
+            city: city || "Selected Location",
+            state: sanitizeToEnglish(a.state || ""),
+            pincode: sanitizeToEnglish(a.postcode || ""),
+          };
+        });
+      }
+    }
+
+    const payload = { success: true, results };
+    if (results.length > 0) {
+      setCached(searchCache, cacheKey, payload);
+    }
+    res.json(payload);
+  } catch (error) {
+    console.error("Forward geocoding error:", error);
+    res.status(500).json({ error: "Failed to search locations", results: [] });
   }
 });
 

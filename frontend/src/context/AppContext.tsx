@@ -29,16 +29,52 @@ interface AppProviderProps {
   children: ReactNode;
 }
 
+const LOCATION_CACHE_KEY = "nomato_cached_location_v1";
+
+function loadCachedLocation(): LocationData | null {
+  try {
+    const raw = localStorage.getItem(LOCATION_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      typeof parsed?.latitude === "number" &&
+      typeof parsed?.longitude === "number" &&
+      parsed?.formattedAddress
+    ) {
+      return { ...parsed, source: "cached" };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistLocation(loc: LocationData) {
+  try {
+    localStorage.setItem(LOCATION_CACHE_KEY, JSON.stringify(loc));
+    if (loc.city) localStorage.setItem("cached_city", loc.city);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export const AppProvider = ({ children }: AppProviderProps) => {
   const [user, setUser] = useState<User | null>(null);
   const [isAuth, setIsAuth] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const [location, setLocation] = useState<LocationData | null>(null);
+  const [location, setLocation] = useState<LocationData | null>(() => loadCachedLocation());
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [city, setCity] = useState(
-    () => localStorage.getItem("cached_city") || "New Delhi"
+    () => loadCachedLocation()?.city || localStorage.getItem("cached_city") || "New Delhi"
   );
+
+  const setManualLocation = useCallback((loc: LocationData) => {
+    const normalized: LocationData = { ...loc, source: "manual" };
+    setLocation(normalized);
+    setCity(normalized.city || normalized.formattedAddress.split(",")[0] || "Selected Location");
+    persistLocation(normalized);
+  }, []);
 
   const [cart, setCart] = useState<ICartItem[] | null>([]);
   const [subTotal, setSubTotal] = useState(0);
@@ -206,8 +242,10 @@ export const AppProvider = ({ children }: AppProviderProps) => {
                 pincode: data.pincode || "",
                 city: cleanCity,
                 state: sanitizeEnglish(data.state),
+                source: "gps",
               };
 
+              persistLocation(locData);
               setLocation(locData);
               setLoadingLocation(false);
               resolve(locData);
@@ -220,7 +258,8 @@ export const AppProvider = ({ children }: AppProviderProps) => {
           // 2. Direct browser fallback
           try {
             const { data: bdcData } = await axios.get(
-              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
+              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
+              { timeout: 5000 }
             );
 
             const postcode = bdcData.postcode || "";
@@ -243,7 +282,6 @@ export const AppProvider = ({ children }: AppProviderProps) => {
               sanitizeEnglish(bdcData.city || bdcData.locality) ||
               "Detected Location";
 
-            localStorage.setItem("cached_city", shortCity);
             setCity(shortCity);
 
             const locData: LocationData = {
@@ -255,8 +293,10 @@ export const AppProvider = ({ children }: AppProviderProps) => {
               pincode: postcode,
               city: shortCity,
               state: sanitizeEnglish(bdcData.principalSubdivision),
+              source: "gps",
             };
 
+            persistLocation(locData);
             setLocation(locData);
             setLoadingLocation(false);
             resolve(locData);
@@ -268,14 +308,24 @@ export const AppProvider = ({ children }: AppProviderProps) => {
               latitude,
               longitude,
               formattedAddress: fallbackStr,
+              source: "gps",
             };
+            persistLocation(locData);
             setLocation(locData);
             setLoadingLocation(false);
             resolve(locData);
           }
         },
         (error) => {
-          console.warn("Geolocation access not granted, using central city coordinates:", error);
+          console.warn("Geolocation access not granted, using fallback coordinates:", error);
+          const existing = loadCachedLocation();
+          if (existing) {
+            setLocation(existing);
+            setCity(existing.city || "Saved Location");
+            setLoadingLocation(false);
+            resolve(null);
+            return;
+          }
           const defaultLoc: LocationData = {
             latitude: 28.6328,
             longitude: 77.2167,
@@ -283,11 +333,12 @@ export const AppProvider = ({ children }: AppProviderProps) => {
             city: "New Delhi",
             pincode: "110001",
             state: "Delhi",
+            source: "default",
           };
           setCity("New Delhi");
           setLocation(defaultLoc);
           setLoadingLocation(false);
-          resolve(defaultLoc);
+          resolve(null);
         },
         {
           enableHighAccuracy: false,
@@ -299,7 +350,12 @@ export const AppProvider = ({ children }: AppProviderProps) => {
   };
 
   useEffect(() => {
-    fetchLocation();
+    // Only auto-detect on load if user hasn't picked a manual location
+    const cached = loadCachedLocation();
+    if (!cached) {
+      fetchLocation();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -318,6 +374,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         city,
         setCity,
         fetchLocation,
+        setManualLocation,
         cart,
         fetchCart,
         subTotal,

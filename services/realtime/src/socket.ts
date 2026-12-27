@@ -66,6 +66,24 @@ export const initSocket = (server: http.Server) => {
       }
     });
 
+    socket.on("rider:location", (payload: { userId?: string; latitude?: number; longitude?: number }) => {
+      if (!user || user.role !== "rider") return;
+      const { userId, latitude, longitude } = payload || {};
+      if (
+        typeof userId !== "string" ||
+        !userId ||
+        typeof latitude !== "number" ||
+        typeof longitude !== "number" ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180
+      ) {
+        return;
+      }
+      io.to(`user:${userId}`).emit("rider:location", { latitude, longitude });
+    });
+
     socket.on("disconnect", () => {
       console.log("Socket client disconnected");
     });

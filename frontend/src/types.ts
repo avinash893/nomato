@@ -17,6 +17,7 @@ export interface LocationData {
   pincode?: string;
   city?: string;
   state?: string;
+  source?: "gps" | "manual" | "cached" | "default";
 }
 
 export interface IRestaurant {
@@ -142,6 +143,7 @@ export interface AppContextType {
   city: string;
   setCity: React.Dispatch<React.SetStateAction<string>>;
   fetchLocation: () => Promise<LocationData | null>;
+  setManualLocation: (loc: LocationData) => void;
   cart: ICartItem[] | null;
   fetchCart: () => Promise<void>;
   subTotal: number;

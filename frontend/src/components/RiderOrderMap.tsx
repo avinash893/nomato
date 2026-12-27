@@ -1,28 +1,45 @@
 import type { IOrder } from "../types";
 import { useState, useEffect } from "react";
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import axios from "axios";
-import { realtimeService } from "../config";
+import { useSocket } from "../context/SocketContext";
+import { calculateDistanceKm, estimateDeliveryMinutes } from "../utils/geoUtils";
 
 const riderIcon = new L.DivIcon({
   html: `<div style="font-size: 26px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">🛵</div>`,
   iconSize: [30, 30],
+  iconAnchor: [15, 15],
   className: "custom-leaflet-rider-icon",
 });
 
 const deliveryIcon = new L.DivIcon({
   html: `<div style="font-size: 26px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));">📍</div>`,
   iconSize: [30, 30],
+  iconAnchor: [15, 24],
   className: "custom-leaflet-drop-icon",
 });
+
+const FitBounds = ({ points }: { points: [number, number][] }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (points.length === 0) return;
+    if (points.length === 1) {
+      map.setView(points[0], 15, { animate: true });
+      return;
+    }
+    const bounds = L.latLngBounds(points);
+    map.fitBounds(bounds, { padding: [45, 45], maxZoom: 16, animate: true });
+  }, [map, points]);
+  return null;
+};
 
 interface Props {
   order: IOrder;
 }
 
 const RiderOrderMap = ({ order }: Props) => {
+  const { socket } = useSocket();
   const [riderLocation, setRiderLocation] = useState<[number, number] | null>(
     null
   );
@@ -32,59 +49,68 @@ const RiderOrderMap = ({ order }: Props) => {
   const deliveryLocation: [number, number] = [deliveryLat, deliveryLng];
 
   useEffect(() => {
-    const broadcastLocation = () => {
-      if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      setRiderLocation([deliveryLat + 0.005, deliveryLng + 0.005]);
+      return;
+    }
 
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const latitude = pos.coords.latitude;
-          const longitude = pos.coords.longitude;
+    let lastEmitAt = 0;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const latitude = pos.coords.latitude;
+        const longitude = pos.coords.longitude;
+        setRiderLocation([latitude, longitude]);
 
-          setRiderLocation([latitude, longitude]);
-
-          const internalKey = import.meta.env.VITE_INTERNAL_SERVICE_KEY || "internal_secret_key";
-          axios
-            .post(
-              `${realtimeService}/api/v1/internal/emit`,
-              {
-                event: "rider:location",
-                room: `user:${order.userId}`,
-                payload: { latitude, longitude },
-              },
-              {
-                headers: {
-                  "x-internal-key": internalKey,
-                },
-              }
-            )
-            .catch(() => {});
-        },
-        () => {
-          // Fallback location near customer drop
-          setRiderLocation([deliveryLat + 0.005, deliveryLng + 0.005]);
-        },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 5000,
-          timeout: 10000,
+        // Throttle socket emits to at most once every 3s for battery & bandwidth
+        const now = Date.now();
+        if (socket && now - lastEmitAt >= 3000) {
+          lastEmitAt = now;
+          socket.emit("rider:location", {
+            userId: order.userId,
+            latitude,
+            longitude,
+          });
         }
-      );
-    };
+      },
+      () => {
+        setRiderLocation((prev) => prev || [deliveryLat + 0.005, deliveryLng + 0.005]);
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 10000,
+      }
+    );
 
-    broadcastLocation();
-    const interval = setInterval(broadcastLocation, 8000);
-    return () => clearInterval(interval);
-  }, [order.userId, deliveryLat, deliveryLng]);
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [socket, order.userId, deliveryLat, deliveryLng]);
 
   const currentCenter = riderLocation || deliveryLocation;
+  const points: [number, number][] = riderLocation
+    ? [riderLocation, deliveryLocation]
+    : [deliveryLocation];
+
+  const distanceKm = riderLocation
+    ? calculateDistanceKm(riderLocation[0], riderLocation[1], deliveryLat, deliveryLng)
+    : null;
+  const etaMins = distanceKm !== null ? estimateDeliveryMinutes(distanceKm) : null;
 
   return (
     <div className="rounded-3xl bg-white shadow-md border border-gray-100 p-4 space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-xs font-extrabold text-gray-800">
-          Live Navigation Map
-        </span>
-        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+      <div className="flex items-center justify-between px-1 gap-2">
+        <div>
+          <span className="text-xs font-extrabold text-gray-800 block">
+            Live Navigation Map
+          </span>
+          {distanceKm !== null && etaMins !== null && (
+            <span className="text-[11px] font-semibold text-gray-500">
+              {distanceKm.toFixed(1)} km to drop • ~{etaMins} min
+            </span>
+          )}
+        </div>
+        <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 shrink-0">
           GPS Live Tracking
         </span>
       </div>
@@ -100,6 +126,7 @@ const RiderOrderMap = ({ order }: Props) => {
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          <FitBounds points={points} />
 
           {riderLocation && (
             <Marker position={riderLocation} icon={riderIcon}>
