@@ -10,8 +10,7 @@ const redisUrl = process.env.REDIS_URL;
 const redisHost = process.env.REDIS_HOST || "127.0.0.1";
 const redisPort = Number(process.env.REDIS_PORT) || 6379;
 const redisPassword = process.env.REDIS_PASSWORD || process.env.REDIS_API_KEY || undefined;
-const isTls =
-  Boolean(redisUrl && (redisUrl.startsWith("rediss://") || redisUrl.includes("upstash.io") || redisUrl.includes("db.redis")));
+const isTls = Boolean(redisUrl && redisUrl.startsWith("rediss://"));
 
 try {
   if (redisUrl) {
