@@ -42,22 +42,25 @@ export const loginUser = TryCatch(async (req, res) => {
 });
 
 export const demoLogin = TryCatch(async (req, res) => {
+  if (process.env.NODE_ENV === "production" && process.env.ENABLE_DEMO_LOGIN !== "true") {
+    return res.status(403).json({ message: "Demo login is disabled in production" });
+  }
   const { role = "customer", name, email } = req.body;
-  const userEmail = email || `demo_${role}@nomato.com`;
+  // Never allow unauthenticated self-minting of admin tokens
+  const safeRole = role === "seller" || role === "rider" ? role : "customer";
+  const userEmail = email || `demo_${safeRole}@nomato.com`;
   const userName =
     name ||
-    (role === "seller"
+    (safeRole === "seller"
       ? "Chef Luigi (Restaurant Partner)"
-      : role === "rider"
+      : safeRole === "rider"
       ? "Swift Rider (Delivery Partner)"
-      : role === "admin"
-      ? "Admin Officer"
       : "Avinash (Foodie Customer)");
 
   const userImage =
-    role === "seller"
+    safeRole === "seller"
       ? "https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=150&auto=format&fit=crop&q=80"
-      : role === "rider"
+      : safeRole === "rider"
       ? "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80"
       : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80";
 
@@ -68,10 +71,10 @@ export const demoLogin = TryCatch(async (req, res) => {
       name: userName,
       email: userEmail,
       image: userImage,
-      role: role,
+      role: safeRole,
     });
   } else {
-    user.role = role;
+    user.role = safeRole;
     await user.save();
   }
 
@@ -81,13 +84,13 @@ export const demoLogin = TryCatch(async (req, res) => {
   });
 
   return res.status(200).json({
-    message: `Logged in as ${role.toUpperCase()}`,
+    message: `Logged in as ${safeRole.toUpperCase()}`,
     token,
     user,
   });
 });
 
-const allowedRoles = ["customer", "rider", "seller", "admin"] as const;
+const allowedRoles = ["customer", "rider", "seller"] as const;
 
 type Role = (typeof allowedRoles)[number];
 

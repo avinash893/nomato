@@ -53,10 +53,16 @@ export const initSocket = (server: http.Server) => {
     }
 
     socket.on("join", (room: string) => {
-      if (room) {
-        socket.join(room);
-        console.log(`Socket joined room: ${room}`);
+      if (!room || typeof room !== "string" || !user) return;
+      // Only allow users to join their own authorized rooms
+      const allowed =
+        room === `user:${user._id}` ||
+        (user.restaurantId && room === `restaurant:${user.restaurantId}`) ||
+        (user.role === "rider" && room === "riders");
+      if (!allowed && user.role !== "admin") {
+        return;
       }
+      socket.join(room);
     });
 
     socket.on("leave", (room: string) => {

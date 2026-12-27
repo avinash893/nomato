@@ -19,12 +19,10 @@ interface MenuItemsProps {
 const MenuItems: React.FC<MenuItemsProps> = ({ items, onItemDeleted, isSeller }) => {
   const [loadingItemId, setLoadingItemId] = useState<string | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const { fetchCart } = useAppData();
 
   const handleDelete = async (itemId: string) => {
-    const confirm = window.confirm("Are you sure you want to delete this menu item?");
-    if (!confirm) return;
-
     try {
       setActionLoadingId(itemId);
       await axios.delete(`${restaurantService}/api/item/${itemId}`, {
@@ -34,6 +32,7 @@ const MenuItems: React.FC<MenuItemsProps> = ({ items, onItemDeleted, isSeller })
       });
 
       toast.success("Menu item deleted");
+      setConfirmDeleteId(null);
       if (onItemDeleted) onItemDeleted();
     } catch (error: any) {
       console.error(error);
@@ -225,14 +224,32 @@ const MenuItems: React.FC<MenuItemsProps> = ({ items, onItemDeleted, isSeller })
                     {item.isAvailable ? <FiEye size={16} /> : <FiEyeOff size={16} />}
                   </button>
 
-                  <button
-                    disabled={isActionLoading}
-                    onClick={() => handleDelete(item._id)}
-                    title="Delete Menu Item"
-                    className="rounded-lg p-2 text-red-600 bg-red-50 hover:bg-red-100 transition"
-                  >
-                    <BiTrash size={16} />
-                  </button>
+                  {confirmDeleteId === item._id ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        disabled={isActionLoading}
+                        onClick={() => handleDelete(item._id)}
+                        className="rounded-lg px-2 py-1 text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 transition cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-lg px-2 py-1 text-[11px] font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 transition cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      disabled={isActionLoading}
+                      onClick={() => setConfirmDeleteId(item._id)}
+                      title="Delete Menu Item"
+                      className="rounded-lg p-2 text-red-600 bg-red-50 hover:bg-red-100 transition cursor-pointer"
+                    >
+                      <BiTrash size={16} />
+                    </button>
+                  )}
                 </div>
               ) : (
                 <button

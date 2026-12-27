@@ -62,7 +62,7 @@ const ChatBot: React.FC = () => {
   const lastSendTimeRef = useRef<number>(0);
   const sendCountRef = useRef<{ count: number; windowStart: number }>({
     count: 0,
-    windowStart: Date.now(),
+    windowStart: 0,
   });
 
   // Reload profile when signed-in user switches

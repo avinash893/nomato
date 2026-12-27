@@ -127,7 +127,7 @@ export function learnFromMessage(
   message: string
 ): { profile: MiniAIProfile; changed: boolean } {
   const q = message.toLowerCase();
-  let next: MiniAIProfile = {
+  const next: MiniAIProfile = {
     ...current,
     allergens: [...current.allergens],
     cuisines: [...current.cuisines],

@@ -257,6 +257,11 @@ export const fetchRestaurantOrders = TryCatch(
       return res.status(401).json({ message: "Unauthorized" });
     }
 
+    const restaurant = await Restaurant.findById(restaurantId);
+    if (!restaurant || restaurant.ownerId.toString() !== user._id.toString()) {
+      return res.status(403).json({ message: "Forbidden: not your restaurant" });
+    }
+
     const limit = req.query.limit ? Number(req.query.limit) : 0;
 
     const orders = await Order.find({
@@ -300,6 +305,11 @@ export const updateOrderStatus = TryCatch(
 
     if (!order) {
       return res.status(404).json({ message: "Order not found" });
+    }
+
+    const ownedRestaurant = await Restaurant.findById(order.restaurantId);
+    if (!ownedRestaurant || ownedRestaurant.ownerId.toString() !== user._id.toString()) {
+      return res.status(403).json({ message: "Forbidden: not your restaurant order" });
     }
 
     order.status = status;
@@ -401,6 +411,19 @@ export const fetchSingleOrder = TryCatch(
 
     if (!order) {
       return res.status(404).json({ message: "Order not found" });
+    }
+
+    const requesterId = req.user._id.toString();
+    const isCustomer = order.userId?.toString() === requesterId;
+    const isRider = order.riderId?.toString() === requesterId;
+    const isAdmin = req.user.role === "admin";
+    let isOwner = false;
+    if (!isCustomer && !isRider && !isAdmin && req.user.role === "seller") {
+      const rest = await Restaurant.findById(order.restaurantId);
+      isOwner = Boolean(rest && rest.ownerId.toString() === requesterId);
+    }
+    if (!isCustomer && !isRider && !isAdmin && !isOwner) {
+      return res.status(403).json({ message: "Forbidden: cannot access this order" });
     }
 
     return res.json(order);

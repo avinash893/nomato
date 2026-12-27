@@ -1,4 +1,5 @@
 import express, { Request, Response } from "express";
+import crypto from "crypto";
 import { getIO } from "../socket";
 
 const router = express.Router();
@@ -7,7 +8,12 @@ router.post("/emit", (req: Request, res: Response) => {
   const incomingKey = req.headers["x-internal-key"];
   const expectedKey = process.env.INTERNAL_SERVICE_KEY || "internal_secret_key";
 
-  if (incomingKey !== expectedKey) {
+  if (typeof incomingKey !== "string" || !incomingKey) {
+    return res.status(403).json({ message: "Forbidden" });
+  }
+  const a = Buffer.from(incomingKey, "utf8");
+  const b = Buffer.from(expectedKey, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     return res.status(403).json({ message: "Forbidden" });
   }
 

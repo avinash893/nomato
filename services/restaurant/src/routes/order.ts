@@ -1,5 +1,6 @@
 import express from "express";
 import { isAuth, isSeller } from "../middlewares/isAuth";
+import { isInternalService } from "../middlewares/isInternal";
 import {
   assignRiderToOrder,
   createOrder,
@@ -18,9 +19,14 @@ const router = express.Router();
 
 router.get("/myorder", isAuth, getMyOrders);
 router.post("/new", isAuth, createOrder);
-router.post("/payment-success", handlePaymentSuccess);
-router.get("/payment/:id", fetchOrderForPayment);
-router.get("/pending/unassigned", getPendingUnassignedOrders);
+// Internal microservice-only endpoints
+router.post("/payment-success", isInternalService, handlePaymentSuccess);
+router.get("/payment/:id", isInternalService, fetchOrderForPayment);
+router.get("/pending/unassigned", isInternalService, getPendingUnassignedOrders);
+router.put("/assign/rider", isInternalService, assignRiderToOrder);
+router.get("/current/rider", isInternalService, getCurrentOrderForRider);
+router.put("/update/status/rider", isInternalService, updateOrderStatusRider);
+
 router.get(
   "/restaurant/:restaurantId",
   isAuth,
@@ -29,10 +35,5 @@ router.get(
 );
 router.put("/:orderId", isAuth, isSeller, updateOrderStatus);
 router.get("/:id", isAuth, fetchSingleOrder);
-
-// Rider routes
-router.put("/assign/rider", assignRiderToOrder);
-router.get("/current/rider", getCurrentOrderForRider);
-router.put("/update/status/rider", updateOrderStatusRider);
 
 export default router;

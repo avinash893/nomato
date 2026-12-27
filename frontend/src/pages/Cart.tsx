@@ -14,6 +14,7 @@ const Cart = () => {
 
   const [loadingItemId, setLoadingItemId] = useState<string | null>(null);
   const [clearingCart, setClearingCart] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   if (!cart || cart.length === 0) {
     return (
@@ -111,14 +112,13 @@ const Cart = () => {
   };
 
   const clearCart = async () => {
-    const confirm = window.confirm("Are you sure you want to empty your cart?");
-    if (!confirm) return;
     try {
       setClearingCart(true);
       await axios.delete(`${restaurantService}/api/cart/clear`, {
         headers: {
           Authorization: `Bearer ${localStorage.getItem("token")}`,
         },
+        timeout: 1800,
       });
       await fetchCart();
       toast.success("Cart cleared");
@@ -128,6 +128,7 @@ const Cart = () => {
       toast.success("Cart cleared");
     } finally {
       setClearingCart(false);
+      setConfirmClear(false);
     }
   };
 
@@ -143,14 +144,33 @@ const Cart = () => {
           <span>Back</span>
         </button>
 
-        <button
-          onClick={clearCart}
-          disabled={clearingCart}
-          className="flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-red-600 transition bg-white px-3.5 py-2 rounded-xl shadow-sm border border-gray-100 cursor-pointer"
-        >
-          <BiTrash size={16} />
-          <span>{clearingCart ? "Clearing..." : "Clear Cart"}</span>
-        </button>
+        {confirmClear ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={clearCart}
+              disabled={clearingCart}
+              className="text-xs font-bold text-white bg-red-600 hover:bg-red-700 px-3 py-2 rounded-xl shadow-sm transition cursor-pointer disabled:opacity-60"
+            >
+              {clearingCart ? "Clearing..." : "Confirm Clear"}
+            </button>
+            <button
+              onClick={() => setConfirmClear(false)}
+              disabled={clearingCart}
+              className="text-xs font-bold text-gray-600 bg-white hover:bg-gray-100 border border-gray-200 px-3 py-2 rounded-xl shadow-sm transition cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setConfirmClear(true)}
+            disabled={clearingCart}
+            className="flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-red-600 transition bg-white px-3.5 py-2 rounded-xl shadow-sm border border-gray-100 cursor-pointer"
+          >
+            <BiTrash size={16} />
+            <span>Clear Cart</span>
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

@@ -6,6 +6,7 @@ import uploadRouter from "./routes/cloudinarry.js";
 import geocodeRouter from "./routes/geocode.js";
 import paymentRouter from "./routes/payment.js";
 import chatRouter from "./routes/chat.js";
+import healthRouter from "./routes/health.js";
 import { generalRateLimiter } from "./middleware/rateLimiter.js";
 
 dotenv.config();
@@ -37,9 +38,7 @@ app.get("/", (_req, res) => {
   res.json({ status: "ok", service: "utils" });
 });
 
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok", service: "utils", uptimeSec: Math.round(process.uptime()) });
-});
+app.use("/health", healthRouter);
 
 app.use("/api", uploadRouter);
 app.use("/api/geocode", geocodeRouter);
