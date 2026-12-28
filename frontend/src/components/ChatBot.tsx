@@ -40,11 +40,74 @@ const QUICK_PROMPTS = [
   "📍 Track my order",
 ];
 
+const BOUNDS_KEY = "nomato_chat_bounds_v1";
+const MIN_W = 300;
+const MIN_H = 360;
+const MARGIN = 12;
+
+interface WindowBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+type DragMode =
+  | { type: "move"; startX: number; startY: number; orig: WindowBounds }
+  | { type: "resize"; dir: string; startX: number; startY: number; orig: WindowBounds };
+
+function getDefaultBounds(): WindowBounds {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const w = Math.min(410, Math.max(MIN_W, vw - MARGIN * 2));
+  const h = Math.min(590, Math.max(MIN_H, Math.round(vh * 0.82)));
+  return {
+    w,
+    h,
+    x: Math.max(MARGIN, vw - w - 24),
+    y: Math.max(MARGIN, vh - h - 24),
+  };
+}
+
+function clampBounds(b: WindowBounds): WindowBounds {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const maxW = Math.max(MIN_W, vw - MARGIN * 2);
+  const maxH = Math.max(MIN_H, vh - MARGIN * 2);
+  const w = Math.min(Math.max(b.w, Math.min(MIN_W, maxW)), maxW);
+  const h = Math.min(Math.max(b.h, Math.min(MIN_H, maxH)), maxH);
+  const x = Math.min(Math.max(b.x, MARGIN), Math.max(MARGIN, vw - w - MARGIN));
+  const y = Math.min(Math.max(b.y, MARGIN), Math.max(MARGIN, vh - h - MARGIN));
+  return { x, y, w, h };
+}
+
+function loadBounds(): WindowBounds {
+  try {
+    const raw = localStorage.getItem(BOUNDS_KEY);
+    if (!raw) return getDefaultBounds();
+    const p = JSON.parse(raw);
+    if (
+      typeof p?.x === "number" &&
+      typeof p?.y === "number" &&
+      typeof p?.w === "number" &&
+      typeof p?.h === "number"
+    ) {
+      return clampBounds(p);
+    }
+  } catch {
+    // Ignore
+  }
+  return getDefaultBounds();
+}
+
 const ChatBot: React.FC = () => {
   const { user, city, cart } = useAppData();
   const userId = user?._id || null;
 
   const [isOpen, setIsOpen] = useState(false);
+  const [bounds, setBounds] = useState<WindowBounds>(() => loadBounds());
+  const [isInteracting, setIsInteracting] = useState(false);
+  const dragRef = useRef<DragMode | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [profile, setProfile] = useState<MiniAIProfile>(() => loadAIProfile(userId));
@@ -104,6 +167,101 @@ const ChatBot: React.FC = () => {
       setTimeout(() => inputRef.current?.focus(), 120);
     }
   }, [isOpen]);
+
+  // Keep chat window clamped inside viewport when browser resizes
+  useEffect(() => {
+    const onResize = () => setBounds((prev) => clampBounds(prev));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Global pointer drag/resize handlers
+  useEffect(() => {
+    if (!isInteracting) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const mode = dragRef.current;
+      if (!mode) return;
+      const dx = e.clientX - mode.startX;
+      const dy = e.clientY - mode.startY;
+      const o = mode.orig;
+
+      if (mode.type === "move") {
+        setBounds(clampBounds({ ...o, x: o.x + dx, y: o.y + dy }));
+        return;
+      }
+
+      let { x, y, w, h } = o;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const dir = mode.dir;
+
+      if (dir.includes("e")) {
+        w = Math.min(Math.max(o.w + dx, MIN_W), vw - o.x - MARGIN);
+      }
+      if (dir.includes("s")) {
+        h = Math.min(Math.max(o.h + dy, MIN_H), vh - o.y - MARGIN);
+      }
+      if (dir.includes("w")) {
+        const right = o.x + o.w;
+        const nextW = Math.min(Math.max(o.w - dx, MIN_W), right - MARGIN);
+        w = nextW;
+        x = right - nextW;
+      }
+      if (dir.includes("n")) {
+        const bottom = o.y + o.h;
+        const nextH = Math.min(Math.max(o.h - dy, MIN_H), bottom - MARGIN);
+        h = nextH;
+        y = bottom - nextH;
+      }
+
+      setBounds({ x, y, w, h });
+    };
+
+    const onPointerUp = () => {
+      dragRef.current = null;
+      setIsInteracting(false);
+      setBounds((latest) => {
+        try {
+          localStorage.setItem(BOUNDS_KEY, JSON.stringify(latest));
+        } catch {
+          // Ignore
+        }
+        return latest;
+      });
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [isInteracting]);
+
+  const startMove = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    e.preventDefault();
+    dragRef.current = { type: "move", startX: e.clientX, startY: e.clientY, orig: bounds };
+    setIsInteracting(true);
+  };
+
+  const startResize = (dir: string) => (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragRef.current = { type: "resize", dir, startX: e.clientX, startY: e.clientY, orig: bounds };
+    setIsInteracting(true);
+  };
+
+  const resetBounds = () => {
+    const def = getDefaultBounds();
+    setBounds(def);
+    try {
+      localStorage.removeItem(BOUNDS_KEY);
+    } catch {
+      // Ignore
+    }
+  };
 
   const handleClearMemory = () => {
     const empty = clearAIProfile(userId);
@@ -293,11 +451,36 @@ const ChatBot: React.FC = () => {
         )}
       </div>
 
-      {/* Chat Window */}
+      {/* Chat Window (Movable & Resizable) */}
       {isOpen && (
-        <div className="fixed bottom-6 right-6 z-50 w-[92vw] sm:w-[410px] h-[590px] max-h-[85vh] bg-white rounded-3xl shadow-2xl flex flex-col border border-gray-100 overflow-hidden transition-all duration-200">
-          {/* Header */}
-          <div className="bg-gradient-to-r from-red-600 via-red-500 to-rose-500 px-5 py-3.5 text-white flex items-center justify-between shadow-sm">
+        <div
+          style={{
+            left: `${bounds.x}px`,
+            top: `${bounds.y}px`,
+            width: `${bounds.w}px`,
+            height: `${bounds.h}px`,
+          }}
+          className={`fixed z-50 bg-white rounded-3xl shadow-2xl flex flex-col border border-gray-200/80 overflow-hidden ${
+            isInteracting ? "select-none ring-2 ring-red-400/50" : ""
+          }`}
+        >
+          {/* Resize Handles (Edges + Corners) */}
+          <div onPointerDown={startResize("n")} className="absolute top-0 left-3 right-3 h-1.5 cursor-ns-resize z-20" />
+          <div onPointerDown={startResize("s")} className="absolute bottom-0 left-3 right-3 h-1.5 cursor-ns-resize z-20" />
+          <div onPointerDown={startResize("w")} className="absolute top-3 bottom-3 left-0 w-1.5 cursor-ew-resize z-20" />
+          <div onPointerDown={startResize("e")} className="absolute top-3 bottom-3 right-0 w-1.5 cursor-ew-resize z-20" />
+          <div onPointerDown={startResize("nw")} title="Drag to resize" className="absolute top-0 left-0 w-3.5 h-3.5 cursor-nwse-resize z-30" />
+          <div onPointerDown={startResize("ne")} title="Drag to resize" className="absolute top-0 right-0 w-3.5 h-3.5 cursor-nesw-resize z-30" />
+          <div onPointerDown={startResize("sw")} title="Drag to resize" className="absolute bottom-0 left-0 w-3.5 h-3.5 cursor-nesw-resize z-30" />
+          <div onPointerDown={startResize("se")} title="Drag to resize" className="absolute bottom-0 right-0 w-3.5 h-3.5 cursor-nwse-resize z-30" />
+
+          {/* Draggable Header (double-click to reset position & size) */}
+          <div
+            onPointerDown={startMove}
+            onDoubleClick={resetBounds}
+            title="Drag to move • Double-click to reset position & size"
+            className="bg-gradient-to-r from-red-600 via-red-500 to-rose-500 px-5 py-3.5 text-white flex items-center justify-between shadow-sm touch-none cursor-grab active:cursor-grabbing"
+          >
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center border border-white/30 text-white">
                 <FaUtensils className="w-4 h-4" />
