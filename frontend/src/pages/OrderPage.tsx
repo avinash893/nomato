@@ -7,6 +7,12 @@ import toast from "react-hot-toast";
 import { restaurantService } from "../config";
 import { useAppData } from "../context/AppContext";
 import { SHOWCASE_RESTAURANTS } from "../data/showcaseData";
+import StarRating from "../components/StarRating";
+import {
+  fetchReviewForOrder,
+  submitOrderReview,
+  type ReviewItem,
+} from "../utils/reviews";
 import UserOrderMap from "../components/UserOrderMap";
 import {
   BiArrowBack,
@@ -52,7 +58,7 @@ const getStepIndex = (status: string) => {
 const OrderPage = () => {
   const { id } = useParams();
   const { socket } = useSocket();
-  const { fetchCart } = useAppData();
+  const { fetchCart, user } = useAppData();
   const navigate = useNavigate();
 
   const [order, setOrder] = useState<IOrder | null>(null);
@@ -60,6 +66,57 @@ const OrderPage = () => {
   const [riderLocation, setRiderLocation] = useState<[number, number] | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+
+  // Verified review state
+  const [existingReview, setExistingReview] = useState<ReviewItem | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [dishRatings, setDishRatings] = useState<Record<string, number>>({});
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  useEffect(() => {
+    if (order?.status === "delivered") {
+      fetchReviewForOrder(order._id).then(setExistingReview);
+    }
+  }, [order?._id, order?.status]);
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order) return;
+    try {
+      setSubmittingReview(true);
+      const restId =
+        typeof order.restaurantId === "string"
+          ? order.restaurantId
+          : (order.restaurantId as any)?._id || "";
+      const dishPayload = order.items
+        .map((item: any) => {
+          const itemId = item.itemId?._id || item.itemId || "";
+          const name = item.name || item.itemId?.name || "Dish";
+          const r = dishRatings[itemId];
+          if (!itemId || !r) return null;
+          return { itemId, name, rating: r };
+        })
+        .filter(Boolean) as { itemId: string; name: string; rating: number }[];
+
+      const saved = await submitOrderReview({
+        orderId: order._id,
+        restaurantId: restId,
+        userId: user?._id || "current_user",
+        userName: user?.name || "Nomato Customer",
+        userImage: user?.image || "",
+        rating: reviewRating,
+        comment: reviewComment,
+        dishRatings: dishPayload,
+      });
+      setExistingReview(saved);
+      toast.success("Thanks for your verified review! ⭐");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to submit review");
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const handleCancelOrder = async () => {
     if (!order) return;
@@ -466,6 +523,98 @@ const OrderPage = () => {
           </div>
         </div>
       </div>
+
+      {/* Verified Post-Delivery Review Card */}
+      {order.status === "delivered" && (
+        <div className="rounded-3xl bg-white p-6 shadow-sm border border-gray-100 space-y-4">
+          {existingReview ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                    <BiCheckCircle size={12} /> Verified Review Submitted
+                  </span>
+                </div>
+                <StarRating value={existingReview.rating} readOnly size={18} />
+              </div>
+              {existingReview.comment && (
+                <p className="text-xs text-gray-700 leading-relaxed">{existingReview.comment}</p>
+              )}
+              {existingReview.dishRatings?.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {existingReview.dishRatings.map((dr) => (
+                    <span
+                      key={dr.itemId}
+                      className="px-2 py-0.5 rounded-full bg-gray-50 border border-gray-200 text-[10px] font-semibold text-gray-700"
+                    >
+                      {dr.name} <strong className="text-amber-500">{dr.rating}★</strong>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={handleSubmitReview} className="space-y-4">
+              <div>
+                <h3 className="text-base font-extrabold text-gray-900">
+                  Rate your order from {displayRestaurant}
+                </h3>
+                <p className="text-xs text-gray-400">
+                  Your verified review helps other foodies pick the best dishes
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-bold text-gray-700">Overall Rating:</span>
+                <StarRating value={reviewRating} onChange={setReviewRating} size={26} />
+                <span className="text-xs font-extrabold text-amber-600">{reviewRating}/5</span>
+              </div>
+
+              {/* Per-dish ratings */}
+              {order.items.length > 0 && (
+                <div className="space-y-2 rounded-2xl bg-gray-50 p-4 border border-gray-100">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
+                    Rate Dishes (Optional)
+                  </span>
+                  {order.items.map((item: any, idx: number) => {
+                    const itemId = item.itemId?._id || item.itemId || `dish_${idx}`;
+                    const name = item.name || item.itemId?.name || "Dish";
+                    return (
+                      <div key={itemId} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-gray-800 truncate">{name}</span>
+                        <StarRating
+                          value={dishRatings[itemId] || 0}
+                          onChange={(r) => setDishRatings((prev) => ({ ...prev, [itemId]: r }))}
+                          size={18}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Share how the food tasted, packaging, or delivery..."
+                  className="w-full rounded-2xl border border-gray-200 px-3.5 py-2.5 text-xs outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 resize-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submittingReview}
+                className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-100 transition disabled:opacity-60 cursor-pointer"
+              >
+                {submittingReview ? "Submitting..." : "Submit Verified Review"}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
     </div>
   );
 };

@@ -31,6 +31,8 @@ export interface IRestaurant {
   phone: string | number;
   isVerified: boolean;
   isOpen: boolean;
+  avgRating?: number;
+  reviewCount?: number;
   autoLocation: {
     type: "Point";
     coordinates: [number, number]; // [longitude, latitude]

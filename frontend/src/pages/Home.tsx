@@ -7,6 +7,7 @@ import { restaurantService } from "../config";
 import RestaurantCard from "../components/RestaurantCard";
 import FilterModal, { type FilterState } from "../components/FilterModal";
 import { SHOWCASE_RESTAURANTS } from "../data/showcaseData";
+import { getLocalRestaurantSummary } from "../utils/reviews";
 import { BiSearch, BiMapPin, BiSliderAlt, BiReset } from "react-icons/bi";
 
 const CUISINES = [
@@ -25,6 +26,7 @@ const DEFAULT_FILTERS: FilterState = {
   vegType: "all",
   maxDistance: null,
   maxMakingTime: null,
+  minRating: null,
   sortBy: "default",
 };
 
@@ -131,10 +133,19 @@ const Home = () => {
     fetchRestaurants();
   }, [location, search]);
 
+  const getRestaurantRating = (r: IRestaurant): { avg: number; count: number } => {
+    if (typeof r.avgRating === "number" && (r.reviewCount || 0) > 0) {
+      return { avg: r.avgRating, count: r.reviewCount || 0 };
+    }
+    const local = getLocalRestaurantSummary(r._id);
+    return { avg: local.avgRating, count: local.reviewCount };
+  };
+
   const activeFilterCount =
     (filters.vegType !== "all" ? 1 : 0) +
     (filters.maxDistance !== null ? 1 : 0) +
     (filters.maxMakingTime !== null ? 1 : 0) +
+    (filters.minRating !== null ? 1 : 0) +
     (filters.sortBy !== "default" ? 1 : 0);
 
   const filteredRestaurants = useMemo(() => {
@@ -175,9 +186,18 @@ const Home = () => {
           return false;
         }
 
+        // 5. Rating filter
+        if (filters.minRating !== null) {
+          const { avg } = getRestaurantRating(r);
+          if (avg < filters.minRating) return false;
+        }
+
         return true;
       })
       .sort((a, b) => {
+        if (filters.sortBy === "rating") {
+          return getRestaurantRating(b).avg - getRestaurantRating(a).avg;
+        }
         if (filters.sortBy === "distance") {
           return getRestaurantDistance(a) - getRestaurantDistance(b);
         }
@@ -308,6 +328,24 @@ const Home = () => {
             <span>📍 Under 3 km</span>
           </button>
 
+          {/* Quick Filter: Rating 4.0+ */}
+          <button
+            type="button"
+            onClick={() =>
+              setFilters((prev) => ({
+                ...prev,
+                minRating: prev.minRating === 4 ? null : 4,
+              }))
+            }
+            className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border transition whitespace-nowrap cursor-pointer shrink-0 ${
+              filters.minRating === 4
+                ? "bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-200"
+                : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
+            }`}
+          >
+            <span>★ 4.0+</span>
+          </button>
+
           {/* Quick Filter: Making Time < 20m */}
           <button
             type="button"
@@ -394,6 +432,7 @@ const Home = () => {
             {filteredRestaurants.map((res) => {
               const distanceNum = getRestaurantDistance(res);
               const distanceStr = `${distanceNum}`;
+              const ratingInfo = getRestaurantRating(res);
 
               return (
                 <RestaurantCard
@@ -407,6 +446,8 @@ const Home = () => {
                   isVeg={res.isVeg}
                   foodType={res.foodType}
                   makingTime={res.makingTime || 25}
+                  rating={ratingInfo.avg}
+                  reviewCount={ratingInfo.count}
                 />
               );
             })}

@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { BiMapPin, BiTimeFive } from "react-icons/bi";
+import { BiMapPin, BiTimeFive, BiSolidStar } from "react-icons/bi";
 
 interface RestaurantCardProps {
   id: string;
@@ -12,6 +12,8 @@ interface RestaurantCardProps {
   isVeg?: boolean;
   foodType?: "veg" | "non-veg" | "both";
   makingTime?: number;
+  rating?: number;
+  reviewCount?: number;
 }
 
 const RestaurantCard: React.FC<RestaurantCardProps> = ({
@@ -24,6 +26,8 @@ const RestaurantCard: React.FC<RestaurantCardProps> = ({
   isVeg,
   foodType,
   makingTime = 25,
+  rating = 0,
+  reviewCount = 0,
 }) => {
   const navigate = useNavigate();
 
@@ -92,9 +96,17 @@ const RestaurantCard: React.FC<RestaurantCardProps> = ({
 
         {/* Info */}
         <div className="mt-3.5 space-y-1">
-          <h3 className="text-base font-bold text-gray-900 line-clamp-1 group-hover:text-red-600 transition-colors">
-            {name}
-          </h3>
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-base font-bold text-gray-900 line-clamp-1 group-hover:text-red-600 transition-colors">
+              {name}
+            </h3>
+            {rating > 0 && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold shrink-0">
+                <span>{rating.toFixed(1)}</span>
+                <BiSolidStar size={11} className="text-amber-300" />
+              </span>
+            )}
+          </div>
           {description && (
             <p className="text-xs text-gray-500 line-clamp-1 leading-relaxed">
               {description}
@@ -105,8 +117,17 @@ const RestaurantCard: React.FC<RestaurantCardProps> = ({
 
       <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400">
         <span className="font-medium text-gray-500 flex items-center gap-1">
-          <BiTimeFive size={14} className="text-gray-400" />
-          <span>Prep time: {makingTime}m</span>
+          {reviewCount > 0 ? (
+            <>
+              <BiSolidStar size={13} className="text-amber-400" />
+              <span>{reviewCount} {reviewCount === 1 ? "review" : "reviews"}</span>
+            </>
+          ) : (
+            <>
+              <BiTimeFive size={14} className="text-gray-400" />
+              <span>Prep: {makingTime}m</span>
+            </>
+          )}
         </span>
         <span className="text-red-500 font-semibold group-hover:translate-x-0.5 transition-transform">
           View Menu →

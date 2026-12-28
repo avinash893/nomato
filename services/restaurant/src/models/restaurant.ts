@@ -8,6 +8,8 @@ export interface IRestaurant extends Document {
   phone: string;
   isVerified: boolean;
   isOpen: boolean;
+  avgRating?: number;
+  reviewCount?: number;
   ownerId: string;
   owner?: mongoose.Types.ObjectId;
   autoLocation: {
@@ -54,6 +56,17 @@ const schema = new Schema<IRestaurant>(
     isOpen: {
       type: Boolean,
       default: false,
+    },
+    avgRating: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 5,
+    },
+    reviewCount: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     ownerId: {
       type: String,

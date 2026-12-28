@@ -6,6 +6,7 @@ import menuItemRoutes from "./routes/menuitem";
 import addressRoutes from "./routes/address";
 import cartRoutes from "./routes/cart";
 import orderRoutes from "./routes/order";
+import reviewRoutes from "./routes/review";
 import cors from "cors";
 
 dotenv.config();
@@ -21,6 +22,7 @@ app.use("/api/item", menuItemRoutes);
 app.use("/api/address", addressRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/order", orderRoutes);
+app.use("/api/review", reviewRoutes);
 
 const PORT = Number(process.env.PORT) || 5001;
 

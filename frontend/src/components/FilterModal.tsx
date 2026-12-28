@@ -5,7 +5,8 @@ export interface FilterState {
   vegType: "all" | "veg" | "non-veg";
   maxDistance: number | null; // in km
   maxMakingTime: number | null; // in minutes
-  sortBy: "default" | "distance" | "makingTime";
+  minRating: number | null; // 0..5
+  sortBy: "default" | "distance" | "makingTime" | "rating";
 }
 
 interface FilterModalProps {
@@ -43,6 +44,7 @@ const FilterModal: React.FC<FilterModalProps> = ({
       vegType: "all",
       maxDistance: null,
       maxMakingTime: null,
+      minRating: null,
       sortBy: "default",
     };
     setDraftFilters(defaultState);
@@ -53,6 +55,7 @@ const FilterModal: React.FC<FilterModalProps> = ({
     (draftFilters.vegType !== "all" ? 1 : 0) +
     (draftFilters.maxDistance !== null ? 1 : 0) +
     (draftFilters.maxMakingTime !== null ? 1 : 0) +
+    (draftFilters.minRating !== null ? 1 : 0) +
     (draftFilters.sortBy !== "default" ? 1 : 0);
 
   return (
@@ -212,16 +215,52 @@ const FilterModal: React.FC<FilterModalProps> = ({
             </div>
           </div>
 
-          {/* Section 4: Sort Option */}
+          {/* Section 4: Minimum Rating */}
+          <div className="space-y-2.5">
+            <label className="text-xs font-bold text-gray-800 uppercase tracking-wider">
+              Minimum Rating
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { value: null, label: "Any Rating" },
+                { value: 4, label: "★ 4.0+" },
+                { value: 4.5, label: "★ 4.5+" },
+              ].map((opt) => {
+                const isSelected = draftFilters.minRating === opt.value;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() =>
+                      setDraftFilters((prev) => ({
+                        ...prev,
+                        minRating: opt.value,
+                      }))
+                    }
+                    className={`p-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                      isSelected
+                        ? "bg-amber-50 border-amber-500 text-amber-800"
+                        : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Section 5: Sort Option */}
           <div className="space-y-2.5">
             <label className="text-xs font-bold text-gray-800 uppercase tracking-wider">
               Sort By
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { id: "default", label: "Relevance" },
-                { id: "distance", label: "📍 Closest First" },
-                { id: "makingTime", label: "⚡ Fastest Making" },
+                { id: "rating", label: "★ Top Rated" },
+                { id: "distance", label: "📍 Closest" },
+                { id: "makingTime", label: "⚡ Fastest" },
               ].map((s) => {
                 const isSelected = draftFilters.sortBy === s.id;
                 return (
