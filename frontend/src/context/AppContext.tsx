@@ -145,11 +145,11 @@ export const AppProvider = ({ children }: AppProviderProps) => {
           setCart(localCart);
           const sub = localCart.reduce(
             (acc: number, c: any) =>
-              acc + (c.itemId?.price || 0) * (c.quantity || 1),
+              acc + (c.itemId?.price || 0) * (c.quauntity ?? c.quantity ?? 1),
             0
           );
           const qty = localCart.reduce(
-            (acc: number, c: any) => acc + (c.quantity || 1),
+            (acc: number, c: any) => acc + (c.quauntity ?? c.quantity ?? 1),
             0
           );
           setSubTotal(sub);
@@ -182,11 +182,11 @@ export const AppProvider = ({ children }: AppProviderProps) => {
           setCart(localCart);
           const sub = localCart.reduce(
             (acc: number, c: any) =>
-              acc + (c.itemId?.price || 0) * (c.quantity || 1),
+              acc + (c.itemId?.price || 0) * (c.quauntity ?? c.quantity ?? 1),
             0
           );
           const qty = localCart.reduce(
-            (acc: number, c: any) => acc + (c.quantity || 1),
+            (acc: number, c: any) => acc + (c.quauntity ?? c.quantity ?? 1),
             0
           );
           setSubTotal(sub);

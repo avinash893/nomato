@@ -20,6 +20,8 @@ export interface IOrder extends Document {
   items: IOrderItem[];
 
   subtotal: number;
+  discount: number;
+  couponCode?: string | null;
   deliveryFee: number;
   platfromFee: number;
   totalAmount: number;
@@ -45,6 +47,10 @@ export interface IOrder extends Document {
 
   paymentMethod: "razorpay" | "stripe" | "cod";
   paymentStatus: "pending" | "paid" | "failed";
+  paymentId?: string | null;
+  paymentProvider?: string | null;
+  cancelledAt?: Date | null;
+  cancelReason?: string | null;
 
   expiresAt?: Date;
   createdAt: Date;
@@ -99,6 +105,8 @@ const OrderSchema = new Schema<IOrder>(
     ],
 
     subtotal: { type: Number, required: true },
+    discount: { type: Number, default: 0 },
+    couponCode: { type: String, default: null },
     deliveryFee: { type: Number, default: 0 },
     platfromFee: { type: Number, default: 7 },
     totalAmount: { type: Number, required: true },
@@ -140,6 +148,22 @@ const OrderSchema = new Schema<IOrder>(
       type: String,
       enum: ["pending", "paid", "failed"],
       default: "pending",
+    },
+    paymentId: {
+      type: String,
+      default: null,
+    },
+    paymentProvider: {
+      type: String,
+      default: null,
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    cancelReason: {
+      type: String,
+      default: null,
     },
 
     expiresAt: {

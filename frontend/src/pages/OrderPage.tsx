@@ -3,7 +3,10 @@ import { useSocket } from "../context/SocketContext";
 import { useEffect, useState } from "react";
 import type { IOrder } from "../types";
 import axios from "axios";
+import toast from "react-hot-toast";
 import { restaurantService } from "../config";
+import { useAppData } from "../context/AppContext";
+import { SHOWCASE_RESTAURANTS } from "../data/showcaseData";
 import UserOrderMap from "../components/UserOrderMap";
 import {
   BiArrowBack,
@@ -49,11 +52,84 @@ const getStepIndex = (status: string) => {
 const OrderPage = () => {
   const { id } = useParams();
   const { socket } = useSocket();
+  const { fetchCart } = useAppData();
   const navigate = useNavigate();
 
   const [order, setOrder] = useState<IOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [riderLocation, setRiderLocation] = useState<[number, number] | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  const handleCancelOrder = async () => {
+    if (!order) return;
+    try {
+      setCancelling(true);
+      const token = localStorage.getItem("token");
+      await axios.post(
+        `${restaurantService}/api/order/${order._id}/cancel`,
+        { reason: "Cancelled by customer" },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: 4000 }
+      );
+      toast.success("Order cancelled");
+      setConfirmCancel(false);
+      fetchOrder();
+    } catch (err: any) {
+      // Demo fallback
+      const localOrdersStr = localStorage.getItem("demo_orders");
+      if (localOrdersStr) {
+        const list = JSON.parse(localOrdersStr);
+        const idx = list.findIndex((o: any) => o._id === order._id);
+        if (idx > -1 && list[idx].status === "placed") {
+          list[idx].status = "cancelled";
+          list[idx].cancelledAt = new Date().toISOString();
+          localStorage.setItem("demo_orders", JSON.stringify(list));
+          setOrder({ ...list[idx] });
+          setConfirmCancel(false);
+          toast.success("Order cancelled");
+          return;
+        }
+      }
+      toast.error(err?.response?.data?.message || "Could not cancel order");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const handleReorder = async () => {
+    if (!order) return;
+    const restId =
+      typeof order.restaurantId === "string"
+        ? order.restaurantId
+        : (order.restaurantId as any)?._id || "res_royal_tandoor";
+    const showcase = SHOWCASE_RESTAURANTS[restId]?.restaurant;
+    const demoCart = order.items.map((item: any, idx: number) => ({
+      _id: `cart_re_${Date.now()}_${idx}`,
+      userId: "current_user",
+      restaurantId: showcase || {
+        _id: restId,
+        name: order.restaurantName || "Nomato Kitchen",
+        isOpen: true,
+        autoLocation: { formattedAddress: "Connaught Place, New Delhi" },
+      },
+      itemId: {
+        _id: item.itemId || `item_${idx}`,
+        name: item.name || "Dish",
+        price: item.price || 0,
+        image:
+          SHOWCASE_RESTAURANTS[restId]?.items.find((m) => m._id === item.itemId)?.image ||
+          "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300",
+        isAvailable: true,
+        restaurantId: restId,
+      },
+      quantity: item.quauntity ?? item.quantity ?? 1,
+      quauntity: item.quauntity ?? item.quantity ?? 1,
+    }));
+    localStorage.setItem("demo_cart", JSON.stringify(demoCart));
+    if (fetchCart) await fetchCart();
+    toast.success("Items added to cart!");
+    navigate("/cart");
+  };
 
   const fetchOrder = async () => {
     try {
@@ -184,10 +260,12 @@ const OrderPage = () => {
 
       {/* Visual Stepper */}
       <div className="rounded-3xl bg-white p-6 shadow-sm border border-gray-100 space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-extrabold text-gray-900">
-              {order.status === "delivered"
+              {order.status === "cancelled"
+                ? "Order Cancelled ❌"
+                : order.status === "delivered"
                 ? "Delivered Successfully! 🎉"
                 : order.status === "picked_up"
                 ? "Your rider is on the way! 🛵"
@@ -198,8 +276,53 @@ const OrderPage = () => {
                 : "Kitchen is preparing your meal 🍳"}
             </h3>
             <p className="text-xs text-gray-400 mt-0.5">
-              Estimated delivery: 25-35 minutes
+              {order.status === "cancelled"
+                ? order.cancelReason || "This order was cancelled."
+                : order.status === "delivered"
+                ? "Hope you enjoyed your meal!"
+                : "Estimated delivery: 25-35 minutes"}
             </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {order.status === "placed" &&
+              (confirmCancel ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={cancelling}
+                    onClick={handleCancelOrder}
+                    className="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 cursor-pointer disabled:opacity-60"
+                  >
+                    {cancelling ? "Cancelling..." : "Confirm Cancel"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancel(false)}
+                    className="px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold hover:bg-gray-200 cursor-pointer"
+                  >
+                    Keep
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmCancel(true)}
+                  className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold hover:bg-rose-100 cursor-pointer"
+                >
+                  Cancel Order
+                </button>
+              ))}
+
+            {(order.status === "delivered" || order.status === "cancelled") && (
+              <button
+                type="button"
+                onClick={handleReorder}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 shadow-sm cursor-pointer"
+              >
+                Reorder
+              </button>
+            )}
           </div>
         </div>
 
@@ -313,6 +436,12 @@ const OrderPage = () => {
               <span>Item Subtotal</span>
               <span>₹{displaySubtotal}</span>
             </div>
+            {(order.discount || 0) > 0 && (
+              <div className="flex justify-between text-emerald-600 font-bold">
+                <span>Promo Discount{order.couponCode ? ` (${order.couponCode})` : ""}</span>
+                <span>-₹{order.discount}</span>
+              </div>
+            )}
             <div className="flex justify-between text-gray-600">
               <span>Delivery Fee</span>
               <span>{displayDelivery === 0 ? "FREE" : `₹${displayDelivery}`}</span>

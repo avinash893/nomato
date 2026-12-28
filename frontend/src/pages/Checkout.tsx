@@ -5,6 +5,7 @@ import { restaurantService, utilsService } from "../config";
 import { useNavigate, Link } from "react-router-dom";
 import type { ICartItem, IMenuItem, IRestaurant, IAddress } from "../types";
 import toast from "react-hot-toast";
+import { applyCoupon, loadSavedCoupon, saveCoupon } from "../utils/coupons";
 import {
   BiCreditCard,
   BiLoaderAlt,
@@ -98,9 +99,13 @@ const Checkout = () => {
   }
 
   const restaurant = cart[0].restaurantId as IRestaurant;
-  const deliveryFee = subTotal < 250 ? 49 : 0;
+  const savedCoupon = loadSavedCoupon();
+  const baseDeliveryFee = subTotal < 250 ? 49 : 0;
+  const couponResult = applyCoupon(savedCoupon, subTotal, baseDeliveryFee);
+  const deliveryFee = couponResult.deliveryFee;
+  const discount = couponResult.discount;
   const platformFee = 7;
-  const grandTotal = subTotal + deliveryFee + platformFee;
+  const grandTotal = Math.max(1, subTotal - discount + deliveryFee + platformFee);
 
   const createOrder = async (method: "razorpay" | "cod") => {
     if (!selectedAddressId) {
@@ -116,11 +121,13 @@ const Checkout = () => {
         {
           paymentMethod: method,
           addressId: selectedAddressId,
+          couponCode: couponResult.code || undefined,
         },
         {
           headers: {
             Authorization: `Bearer ${token}`,
           },
+          timeout: 4000,
         }
       );
 
@@ -145,12 +152,14 @@ const Checkout = () => {
         restaurantName: restaurant?.name || "Nomato Kitchen",
         items: orderItems,
         subtotal: subTotal,
+        discount,
+        couponCode: couponResult.code,
         deliveryFee,
         platfromFee: platformFee,
         totalAmount: grandTotal,
         status: "placed",
         paymentMethod: method,
-        paymentStatus: method === "cod" ? "pending" : "paid",
+        paymentStatus: "pending",
         deliveryAddress: {
           fromattedAddress: chosenAddr?.formattedAddress || "Connaught Place, New Delhi",
           mobile: chosenAddr?.mobile || "9876543210",
@@ -213,12 +222,19 @@ const Checkout = () => {
             });
 
             toast.success("Payment successful! Order placed 🎉");
+            saveCoupon(null);
             if (fetchCart) await fetchCart();
             navigate(`/paymentsuccess/${response.razorpay_payment_id}`);
           } catch (err) {
             console.error(err);
             toast.error("Payment verification failed");
           }
+        },
+        modal: {
+          ondismiss: () => {
+            setProcessingPayment(false);
+            toast("Payment cancelled — your cart is still saved", { icon: "ℹ️" });
+          },
         },
         theme: {
           color: "#E23744",
@@ -249,6 +265,7 @@ const Checkout = () => {
       if (!order) return;
 
       toast.success("Order placed successfully with Cash on Delivery! 🎉");
+      saveCoupon(null);
       navigate(`/order/${order.orderId}`, { replace: true });
       if (order.isLocalDemo) {
         localStorage.removeItem("demo_cart");
@@ -474,6 +491,12 @@ const Checkout = () => {
                 <span>Item Subtotal</span>
                 <span className="font-bold text-gray-800">₹{subTotal}</span>
               </div>
+              {discount > 0 && (
+                <div className="flex justify-between text-emerald-600 font-bold">
+                  <span>Promo Discount ({couponResult.code})</span>
+                  <span>-₹{discount}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Delivery Charge</span>
                 <span className={deliveryFee === 0 ? "font-bold text-emerald-600" : "font-bold text-gray-800"}>

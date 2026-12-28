@@ -101,6 +101,8 @@ export interface IOrder {
   }[];
 
   subtotal: number;
+  discount?: number;
+  couponCode?: string | null;
   deliveryFee: number;
   platfromFee: number;
   totalAmount: number;
@@ -125,6 +127,9 @@ export interface IOrder {
 
   paymentMethod: "razorpay" | "stripe" | "cod";
   paymentStatus: "pending" | "paid" | "failed";
+  paymentId?: string | null;
+  cancelledAt?: string | Date | null;
+  cancelReason?: string | null;
   expiresAt?: Date;
   createdAt: string | Date;
   updatedAt: string | Date;

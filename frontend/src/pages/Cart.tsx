@@ -5,8 +5,26 @@ import type { ICartItem, IMenuItem, IRestaurant } from "../types";
 import axios from "axios";
 import { restaurantService } from "../config";
 import toast from "react-hot-toast";
+import {
+  AVAILABLE_COUPONS,
+  applyCoupon,
+  loadSavedCoupon,
+  saveCoupon,
+} from "../utils/coupons";
 import { VscLoading } from "react-icons/vsc";
-import { BiMinus, BiPlus, BiMapPin, BiTrash, BiArrowBack, BiShoppingBag, BiRupee } from "react-icons/bi";
+import {
+  BiMinus,
+  BiPlus,
+  BiMapPin,
+  BiTrash,
+  BiArrowBack,
+  BiShoppingBag,
+  BiRupee,
+  BiPurchaseTagAlt,
+  BiX,
+} from "react-icons/bi";
+
+const MAX_ITEM_QTY = 20;
 
 const Cart = () => {
   const { cart, subTotal, quauntity, fetchCart } = useAppData();
@@ -15,6 +33,8 @@ const Cart = () => {
   const [loadingItemId, setLoadingItemId] = useState<string | null>(null);
   const [clearingCart, setClearingCart] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [couponInput, setCouponInput] = useState(() => loadSavedCoupon());
+  const [appliedCoupon, setAppliedCoupon] = useState(() => loadSavedCoupon());
 
   if (!cart || cart.length === 0) {
     return (
@@ -37,32 +57,61 @@ const Cart = () => {
   }
 
   const restaurant = cart[0].restaurantId as IRestaurant;
-  const deliveryFee = subTotal < 250 ? 49 : 0;
+  const baseDeliveryFee = subTotal < 250 ? 49 : 0;
+  const couponResult = applyCoupon(appliedCoupon, subTotal, baseDeliveryFee);
+  const deliveryFee = couponResult.deliveryFee;
+  const discount = couponResult.discount;
   const platformFee = 7;
-  const grandTotal = subTotal + deliveryFee + platformFee;
+  const grandTotal = Math.max(1, subTotal - discount + deliveryFee + platformFee);
+  const freeDelProgress = Math.min(100, Math.round((subTotal / 250) * 100));
 
-  const increaseQty = async (itemId: string) => {
+  const handleApplyCoupon = (rawCode?: string) => {
+    const code = (rawCode ?? couponInput).trim().toUpperCase();
+    if (!code) return;
+    const res = applyCoupon(code, subTotal, baseDeliveryFee);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setCouponInput(code);
+    setAppliedCoupon(code);
+    saveCoupon(code);
+    toast.success(`Coupon ${code} applied!`);
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon("");
+    setCouponInput("");
+    saveCoupon(null);
+    toast("Promo code removed");
+  };
+
+  const increaseQty = async (itemId: string, currentQty: number) => {
+    if (currentQty >= MAX_ITEM_QTY) {
+      toast.error(`Maximum ${MAX_ITEM_QTY} units per item`);
+      return;
+    }
     try {
       setLoadingItemId(itemId);
       await axios.put(
         `${restaurantService}/api/cart/inc`,
         { itemId },
         {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("token")}`,
-          },
+          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
           timeout: 1800,
         }
       );
       await fetchCart();
     } catch {
-      // Local cart fallback
       const localCartStr = localStorage.getItem("demo_cart");
       if (localCartStr) {
         const localCart = JSON.parse(localCartStr);
         const idx = localCart.findIndex((c: any) => c.itemId?._id === itemId);
         if (idx > -1) {
-          const nextQty = (localCart[idx].quauntity ?? localCart[idx].quantity ?? 0) + 1;
+          const nextQty = Math.min(
+            MAX_ITEM_QTY,
+            (localCart[idx].quauntity ?? localCart[idx].quantity ?? 0) + 1
+          );
           localCart[idx].quantity = nextQty;
           localCart[idx].quauntity = nextQty;
           localStorage.setItem("demo_cart", JSON.stringify(localCart));
@@ -81,15 +130,12 @@ const Cart = () => {
         `${restaurantService}/api/cart/dec`,
         { itemId },
         {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("token")}`,
-          },
+          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
           timeout: 1800,
         }
       );
       await fetchCart();
     } catch {
-      // Local cart fallback
       const localCartStr = localStorage.getItem("demo_cart");
       if (localCartStr) {
         let localCart = JSON.parse(localCartStr);
@@ -111,19 +157,43 @@ const Cart = () => {
     }
   };
 
+  const removeItem = async (itemId: string, itemName: string) => {
+    try {
+      setLoadingItemId(itemId);
+      await axios.delete(`${restaurantService}/api/cart/item/${itemId}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        timeout: 1800,
+      });
+      await fetchCart();
+      toast.success(`Removed ${itemName}`);
+    } catch {
+      const localCartStr = localStorage.getItem("demo_cart");
+      if (localCartStr) {
+        const next = JSON.parse(localCartStr).filter((c: any) => c.itemId?._id !== itemId);
+        localStorage.setItem("demo_cart", JSON.stringify(next));
+        if (fetchCart) await fetchCart();
+        toast.success(`Removed ${itemName}`);
+      }
+    } finally {
+      setLoadingItemId(null);
+    }
+  };
+
   const clearCart = async () => {
     try {
       setClearingCart(true);
       await axios.delete(`${restaurantService}/api/cart/clear`, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-        },
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
         timeout: 1800,
       });
+      saveCoupon(null);
+      setAppliedCoupon("");
       await fetchCart();
       toast.success("Cart cleared");
     } catch {
       localStorage.removeItem("demo_cart");
+      saveCoupon(null);
+      setAppliedCoupon("");
       if (fetchCart) await fetchCart();
       toast.success("Cart cleared");
     } finally {
@@ -133,7 +203,7 @@ const Cart = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 pb-20 pt-6 px-4 sm:px-6 max-w-5xl mx-auto space-y-6">
+    <div className="min-h-screen bg-slate-50/50 pb-28 pt-6 px-4 sm:px-6 max-w-5xl mx-auto space-y-6">
       {/* Top Header */}
       <div className="flex items-center justify-between">
         <button
@@ -176,7 +246,6 @@ const Cart = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Restaurant & Cart Items */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Restaurant Banner Card */}
           {restaurant && (
             <div className="rounded-3xl bg-white p-5 shadow-sm border border-gray-100 flex items-center justify-between">
               <div className="space-y-1">
@@ -185,7 +254,7 @@ const Cart = () => {
                     Ordering From
                   </span>
                   {!restaurant.isOpen && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-full">
                       Currently Closed
                     </span>
                   )}
@@ -201,6 +270,26 @@ const Cart = () => {
             </div>
           )}
 
+          {/* Free Delivery Progress */}
+          <div className="rounded-2xl bg-white border border-gray-100 p-4 shadow-sm space-y-2">
+            <div className="flex justify-between text-[11px] font-bold">
+              <span className={subTotal >= 250 ? "text-emerald-700" : "text-amber-800"}>
+                {subTotal >= 250
+                  ? "🎉 You unlocked FREE delivery!"
+                  : `Add ₹${250 - subTotal} more for FREE delivery`}
+              </span>
+              <span className="text-gray-400">{freeDelProgress}%</span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  subTotal >= 250 ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+                style={{ width: `${freeDelProgress}%` }}
+              />
+            </div>
+          </div>
+
           {/* Cart Items List */}
           <div className="space-y-3">
             {cart.map((cartItem: ICartItem) => {
@@ -212,12 +301,12 @@ const Cart = () => {
               return (
                 <div
                   key={cartItem._id}
-                  className="flex items-center gap-4 rounded-3xl bg-white p-4 shadow-sm border border-gray-100 transition hover:shadow-md"
+                  className="flex items-center gap-3 sm:gap-4 rounded-3xl bg-white p-4 shadow-sm border border-gray-100 transition hover:shadow-md"
                 >
                   <img
                     src={item.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300"}
                     alt={item.name}
-                    className="h-20 w-20 rounded-2xl object-cover shrink-0"
+                    className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover shrink-0"
                   />
 
                   <div className="flex-1 min-w-0">
@@ -229,7 +318,7 @@ const Cart = () => {
                   </div>
 
                   {/* Quantity Stepper */}
-                  <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-2xl p-1 shrink-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 bg-gray-50 border border-gray-200 rounded-2xl p-1 shrink-0">
                     <button
                       className="w-7 h-7 flex items-center justify-center rounded-xl bg-white text-gray-700 hover:bg-gray-100 shadow-xs transition disabled:opacity-40 cursor-pointer"
                       disabled={isLoading}
@@ -244,8 +333,8 @@ const Cart = () => {
                     <span className="font-bold text-xs px-1 text-gray-800">{itemQty}</span>
                     <button
                       className="w-7 h-7 flex items-center justify-center rounded-xl bg-white text-gray-700 hover:bg-gray-100 shadow-xs transition disabled:opacity-40 cursor-pointer"
-                      disabled={isLoading}
-                      onClick={() => increaseQty(item._id)}
+                      disabled={isLoading || itemQty >= MAX_ITEM_QTY}
+                      onClick={() => increaseQty(item._id, itemQty)}
                     >
                       {isLoading ? (
                         <VscLoading size={13} className="animate-spin text-red-500" />
@@ -255,9 +344,20 @@ const Cart = () => {
                     </button>
                   </div>
 
-                  <div className="text-right font-extrabold text-sm text-gray-900 w-16 shrink-0 flex items-center justify-end">
-                    <BiRupee size={15} />
-                    <span>{item.price * itemQty}</span>
+                  <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                    <div className="font-extrabold text-sm text-gray-900 flex items-center justify-end">
+                      <BiRupee size={15} />
+                      <span>{item.price * itemQty}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => removeItem(item._id, item.name)}
+                      className="text-[10px] font-semibold text-gray-400 hover:text-red-500 transition cursor-pointer"
+                      title="Remove item"
+                    >
+                      Remove
+                    </button>
                   </div>
                 </div>
               );
@@ -265,8 +365,67 @@ const Cart = () => {
           </div>
         </div>
 
-        {/* Right Column: Bill Details & Proceed */}
+        {/* Right Column: Coupon & Bill Details */}
         <div className="lg:col-span-5 space-y-4">
+          {/* Promo Code Card */}
+          <div className="rounded-3xl bg-white p-5 shadow-sm border border-gray-100 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-gray-800">
+              <BiPurchaseTagAlt className="text-red-500" size={16} />
+              <span>Apply Promo Code</span>
+            </div>
+
+            {couponResult.code ? (
+              <div className="flex items-center justify-between rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs">
+                <div>
+                  <span className="font-black text-emerald-700">{couponResult.code}</span>
+                  <span className="text-emerald-600 ml-2 font-medium">
+                    {discount > 0 ? `-₹${discount} saved` : "Free delivery"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRemoveCoupon}
+                  className="text-emerald-700 hover:text-red-600 cursor-pointer"
+                  title="Remove coupon"
+                >
+                  <BiX size={18} />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    placeholder="Enter code (e.g. NOMATO50)"
+                    className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold uppercase outline-none focus:border-red-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleApplyCoupon()}
+                    className="rounded-xl bg-gray-900 hover:bg-red-600 text-white px-4 py-2 text-xs font-bold transition cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {AVAILABLE_COUPONS.map((c) => (
+                    <button
+                      key={c.code}
+                      type="button"
+                      onClick={() => handleApplyCoupon(c.code)}
+                      className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-100 hover:bg-red-100 transition cursor-pointer"
+                      title={c.label}
+                    >
+                      {c.code}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
           <div className="rounded-3xl bg-white p-6 shadow-sm border border-gray-100 space-y-4 sticky top-20">
             <h3 className="text-base font-extrabold text-gray-900 pb-3 border-b border-gray-100">
               Bill Summary
@@ -283,6 +442,13 @@ const Cart = () => {
                 <span className="font-bold text-gray-800">₹{subTotal}</span>
               </div>
 
+              {discount > 0 && (
+                <div className="flex justify-between text-emerald-600 font-bold">
+                  <span>Promo Discount ({couponResult.code})</span>
+                  <span>-₹{discount}</span>
+                </div>
+              )}
+
               <div className="flex justify-between">
                 <span>Delivery Partner Fee</span>
                 <span className={deliveryFee === 0 ? "font-bold text-emerald-600" : "font-bold text-gray-800"}>
@@ -295,12 +461,6 @@ const Cart = () => {
                 <span className="font-bold text-gray-800">₹{platformFee}</span>
               </div>
             </div>
-
-            {subTotal < 250 && (
-              <div className="rounded-2xl bg-amber-50 border border-amber-200/80 p-3 text-[11px] text-amber-800 font-medium leading-relaxed">
-                Add items worth <span className="font-bold">₹{250 - subTotal}</span> more to unlock <span className="font-bold text-emerald-700">FREE Delivery</span>!
-              </div>
-            )}
 
             <div className="flex justify-between text-base font-black text-gray-900 border-t border-gray-100 pt-3">
               <span>To Pay</span>

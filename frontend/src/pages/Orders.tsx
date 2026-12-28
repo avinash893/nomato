@@ -13,6 +13,8 @@ import {
   BiChevronRight,
   BiLoaderAlt,
   BiRefresh,
+  BiSearch,
+  BiXCircle,
 } from "react-icons/bi";
 
 const ACTIVE_STATUSES = [
@@ -40,6 +42,8 @@ const statusBadge = (status: string) => {
       return { label: "Out for Delivery", bg: "bg-orange-50 text-orange-700 border-orange-200", icon: BiCycling };
     case "delivered":
       return { label: "Delivered", bg: "bg-emerald-50 text-emerald-700 border-emerald-200", icon: BiCheckCircle };
+    case "cancelled":
+      return { label: "Cancelled", bg: "bg-rose-50 text-rose-700 border-rose-200", icon: BiXCircle };
     default:
       return { label: status.replaceAll("_", " "), bg: "bg-gray-100 text-gray-700 border-gray-200", icon: BiShoppingBag };
   }
@@ -48,6 +52,8 @@ const statusBadge = (status: string) => {
 const Orders = () => {
   const [orders, setOrders] = useState<IOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "delivered" | "cancelled">("all");
+  const [query, setQuery] = useState("");
   const navigate = useNavigate();
 
   const fetchOrders = async () => {
@@ -124,11 +130,25 @@ const Orders = () => {
     );
   }
 
-  const activeOrders = orders.filter((o) => ACTIVE_STATUSES.includes(o.status));
-  const completedOrders = orders.filter((o) => !ACTIVE_STATUSES.includes(o.status));
+  const filteredOrders = orders.filter((o) => {
+    if (statusFilter === "active" && !ACTIVE_STATUSES.includes(o.status)) return false;
+    if (statusFilter === "delivered" && o.status !== "delivered") return false;
+    if (statusFilter === "cancelled" && o.status !== "cancelled") return false;
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const itemsText = o.items.map((i: any) => i.name || i.itemId?.name || "").join(" ").toLowerCase();
+    return (
+      (o.restaurantName || "").toLowerCase().includes(q) ||
+      o._id.toLowerCase().includes(q) ||
+      itemsText.includes(q)
+    );
+  });
+
+  const activeOrders = filteredOrders.filter((o) => ACTIVE_STATUSES.includes(o.status));
+  const completedOrders = filteredOrders.filter((o) => !ACTIVE_STATUSES.includes(o.status));
 
   return (
-    <div className="min-h-screen bg-slate-50/50 pb-20 pt-6 px-4 sm:px-6 max-w-5xl mx-auto space-y-8">
+    <div className="min-h-screen bg-slate-50/50 pb-28 pt-6 px-4 sm:px-6 max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-gray-900">Your Orders</h1>
@@ -142,6 +162,37 @@ const Orders = () => {
           <BiRefresh size={16} />
           <span>Refresh</span>
         </button>
+      </div>
+
+      {/* Filter Tabs + Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {(["all", "active", "delivered", "cancelled"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setStatusFilter(tab)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold capitalize border transition cursor-pointer shrink-0 ${
+                statusFilter === tab
+                  ? "bg-red-600 text-white border-red-600 shadow-sm"
+                  : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-3 py-1.5 sm:w-64">
+          <BiSearch className="text-gray-400 shrink-0" size={16} />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search kitchen, dish, or ID..."
+            className="w-full text-xs outline-none bg-transparent text-gray-800 placeholder:text-gray-400"
+          />
+        </div>
       </div>
 
       {/* Active Orders Section */}

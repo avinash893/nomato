@@ -3,6 +3,7 @@ import { isAuth, isSeller } from "../middlewares/isAuth";
 import { isInternalService } from "../middlewares/isInternal";
 import {
   assignRiderToOrder,
+  cancelMyOrder,
   createOrder,
   fetchOrderForPayment,
   fetchRestaurantOrders,
@@ -19,6 +20,7 @@ const router = express.Router();
 
 router.get("/myorder", isAuth, getMyOrders);
 router.post("/new", isAuth, createOrder);
+router.post("/:id/cancel", isAuth, cancelMyOrder);
 // Internal microservice-only endpoints
 router.post("/payment-success", isInternalService, handlePaymentSuccess);
 router.get("/payment/:id", isInternalService, fetchOrderForPayment);
